@@ -201,6 +201,7 @@ struct mtk_dsi_driver_data {
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
 	bool dphy_timing_ns;
+	bool vdo_timing_aligned_wc;
 };
 
 struct mtk_dsi {
@@ -529,7 +530,8 @@ static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
 	if (config_vact) {
 		vact_nl = FIELD_PREP(VACT_NL, dsi->vm.vactive);
 		writel(vact_nl, dsi->regs + DSI_VACT_NL);
-		writel(ps_wc, dsi->regs + DSI_HSTX_CKL_WC);
+		if (!dsi->driver_data->vdo_timing_aligned_wc)
+			writel(ps_wc, dsi->regs + DSI_HSTX_CKL_WC);
 	}
 	writel(ps_val, dsi->regs + DSI_PSCTRL);
 }
@@ -667,6 +669,37 @@ static void mtk_dsi_config_vdo_timing_per_line_lp(struct mtk_dsi *dsi)
 	writel(horizontal_frontporch_byte, dsi->regs + DSI_HFP_WC);
 }
 
+/*
+ * Horizontal blanking as plain packet payload sizes, rounded up to four
+ * bytes, without shortening the porches for the LP/HS transitions. The
+ * porches are counted in uncompressed bytes per pixel also when DSC is
+ * used.
+ */
+static void mtk_dsi_config_vdo_timing_aligned_wc(struct mtk_dsi *dsi)
+{
+	struct videomode *vm = &dsi->vm;
+	u32 hsa_wc, hbp_wc, hfp_wc;
+	u32 bpp;
+
+	if (dsi->format == MIPI_DSI_FMT_RGB565)
+		bpp = 2;
+	else
+		bpp = 3;
+
+	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO_SYNC_PULSE) {
+		hsa_wc = vm->hsync_len * bpp - 10;
+		hbp_wc = vm->hback_porch * bpp - 10;
+	} else {
+		hsa_wc = vm->hsync_len * bpp - 4;
+		hbp_wc = (vm->hback_porch + vm->hsync_len) * bpp - 10;
+	}
+	hfp_wc = vm->hfront_porch * bpp - 12;
+
+	writel(round_up(hsa_wc, 4), dsi->regs + DSI_HSA_WC);
+	writel(round_up(hbp_wc, 4), dsi->regs + DSI_HBP_WC);
+	writel(round_up(hfp_wc, 4), dsi->regs + DSI_HFP_WC);
+}
+
 static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 {
 	struct videomode *vm = &dsi->vm;
@@ -686,7 +719,9 @@ static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 			dsi->regs + DSI_SIZE_CON);
 	}
 
-	if (dsi->driver_data->support_per_frame_lp)
+	if (dsi->driver_data->vdo_timing_aligned_wc)
+		mtk_dsi_config_vdo_timing_aligned_wc(dsi);
+	else if (dsi->driver_data->support_per_frame_lp)
 		mtk_dsi_config_vdo_timing_per_frame_lp(dsi);
 	else
 		mtk_dsi_config_vdo_timing_per_line_lp(dsi);
