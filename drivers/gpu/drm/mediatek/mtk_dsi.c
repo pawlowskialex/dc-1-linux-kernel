@@ -204,6 +204,7 @@ struct mtk_dsi_driver_data {
 	bool has_size_ctl;
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
+	bool dphy_timing_ns;
 };
 
 struct mtk_dsi {
@@ -255,11 +256,69 @@ static void mtk_dsi_mask(struct mtk_dsi *dsi, u32 offset, u32 mask, u32 data)
 	writel((temp & ~mask) | (data & mask), dsi->regs + offset);
 }
 
-static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
+/*
+ * D-PHY timings in nanoseconds, in units of the byte clock period rounded
+ * down to whole nanoseconds, as MediaTek computes them for MT6789. Besides
+ * the formula itself this differs from mtk_dsi_phy_timing_legacy() in that
+ * LPX and HS-PREPARE must be even, HS-PREPARE at least 6 and HS-EXIT odd;
+ * the turnaround and HS-ZERO values are derived from the counts before that
+ * rounding.
+ *
+ * Each time is MediaTek's, with a margin over the minimum of the D-PHY
+ * specification (v1.2, global operation timing):
+ *
+ *   LPX                     75 ns              min 50 ns
+ *   HS-PREPARE              64 ns + 5 UI       40 ns + 4 UI to 85 ns + 6 UI
+ *   HS-PREPARE + HS-ZERO    200 ns + 10 UI     min 145 ns + 10 UI
+ *   HS-TRAIL                max(9 UI, 80 ns + 5 UI)
+ *                                              min max(8 UI, 60 ns + 4 UI)
+ *   HS-EXIT, CLK-EXIT       125 ns             min 100 ns
+ *   CLK-PREPARE             64 ns              38 ns to 95 ns
+ *   CLK-PREPARE + CLK-ZERO  350 ns             min 300 ns
+ *   CLK-TRAIL               80 ns              min 60 ns
+ *   CLK-POST                90 ns + 52 UI      min 60 ns + 52 UI
+ *   TA-GET, TA-GO, TA-SURE  5, 4 and 1.5 LPX   5, 4 and 1 to 2 LPX
+ *
+ * phy_mipi_dphy_get_default_config() works from the minimums, which gives
+ * other values than the boot firmware's.
+ */
+static void mtk_dsi_phy_timing_ns(struct mtk_dsi *dsi,
+				  struct mtk_phy_timing *timing)
 {
-	u32 timcon0, timcon1, timcon2, timcon3;
+	u32 data_rate_mhz = max(dsi->data_rate / HZ_PER_MHZ, 1U);
+	u32 ui = max(1000 / data_rate_mhz, 1U);
+	u32 cycle = max(8000 / data_rate_mhz, 1U);
+	u32 hs_zero, clk_zero;
+
+	timing->lpx = 75 / cycle + 1;
+	timing->da_hs_prepare = (64 + 5 * ui) / cycle + 1;
+	hs_zero = (200 + 10 * ui) / cycle;
+	timing->da_hs_zero = hs_zero > timing->da_hs_prepare ?
+			     hs_zero - timing->da_hs_prepare : hs_zero;
+	timing->da_hs_trail = max(9 * ui / cycle, (80 + 5 * ui) / cycle);
+
+	timing->ta_get = 5 * timing->lpx;
+	timing->ta_sure = 3 * timing->lpx / 2;
+	timing->ta_go = 4 * timing->lpx;
+	timing->da_hs_exit = 125 / cycle + 1;
+
+	timing->clk_hs_prepare = 64 / cycle;
+	clk_zero = 350 / cycle;
+	timing->clk_hs_zero = clk_zero > timing->clk_hs_prepare ?
+			      clk_zero - timing->clk_hs_prepare : clk_zero;
+	timing->clk_hs_trail = 80 / cycle;
+	timing->clk_hs_exit = 125 / cycle + 1;
+	timing->clk_hs_post = (90 + 52 * ui) / cycle;
+
+	timing->lpx = round_up(timing->lpx, 2);
+	timing->da_hs_prepare = max(round_up(timing->da_hs_prepare, 2), 6U);
+	timing->da_hs_exit |= 1;
+}
+
+static void mtk_dsi_phy_timing_legacy(struct mtk_dsi *dsi,
+				      struct mtk_phy_timing *timing)
+{
 	u32 data_rate_mhz = DIV_ROUND_UP(dsi->data_rate, HZ_PER_MHZ);
-	struct mtk_phy_timing *timing = &dsi->phy_timing;
 
 	timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
 	timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
@@ -277,6 +336,20 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 	timing->clk_hs_trail = timing->clk_hs_prepare;
 	timing->clk_hs_zero = timing->clk_hs_trail * 4;
 	timing->clk_hs_exit = 2 * timing->clk_hs_trail;
+}
+
+static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
+{
+	u32 timcon0, timcon1, timcon2, timcon3;
+	struct mtk_phy_timing *timing = &dsi->phy_timing;
+	u32 cont_det = 0;
+
+	if (dsi->driver_data->dphy_timing_ns) {
+		mtk_dsi_phy_timing_ns(dsi, timing);
+		cont_det = 3;
+	} else {
+		mtk_dsi_phy_timing_legacy(dsi, timing);
+	}
 
 	timcon0 = FIELD_PREP(LPX, timing->lpx) |
 		  FIELD_PREP(HS_PREP, timing->da_hs_prepare) |
@@ -288,7 +361,8 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 		  FIELD_PREP(TA_GET, timing->ta_get) |
 		  FIELD_PREP(DA_HS_EXIT, timing->da_hs_exit);
 
-	timcon2 = FIELD_PREP(DA_HS_SYNC, 1) |
+	timcon2 = FIELD_PREP(CONT_DET, cont_det) |
+		  FIELD_PREP(DA_HS_SYNC, 1) |
 		  FIELD_PREP(CLK_ZERO, timing->clk_hs_zero) |
 		  FIELD_PREP(CLK_TRAIL, timing->clk_hs_trail);
 
