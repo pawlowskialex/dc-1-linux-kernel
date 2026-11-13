@@ -542,6 +542,7 @@ static const struct mtk_ddp_comp_funcs ddp_dsi = {
 	.start = mtk_dsi_ddp_start,
 	.stop = mtk_dsi_ddp_stop,
 	.encoder_index = mtk_dsi_encoder_index,
+	.get_dsc_config = mtk_dsi_get_dsc_config,
 };
 
 static const struct mtk_ddp_comp_funcs ddp_gamma = {
