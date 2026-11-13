@@ -43,6 +43,7 @@
 #define CMD_DONE_INT_FLAG		BIT(1)
 #define TE_RDY_INT_FLAG			BIT(2)
 #define VM_DONE_INT_FLAG		BIT(3)
+#define FRAME_DONE_INT_FLAG		BIT(4)
 #define EXT_TE_RDY_INT_FLAG		BIT(4)
 #define DSI_BUSY			BIT(31)
 
@@ -202,6 +203,7 @@ struct mtk_dsi_driver_data {
 	bool support_per_frame_lp;
 	bool dphy_timing_ns;
 	bool vdo_timing_aligned_wc;
+	bool has_frame_done_int;
 };
 
 struct mtk_dsi {
@@ -233,6 +235,8 @@ struct mtk_dsi {
 	bool lanes_ready;
 	u32 irq_data;
 	wait_queue_head_t irq_wait_queue;
+	int irq;
+	bool stop_at_frame_done;
 	const struct mtk_dsi_driver_data *driver_data;
 };
 
@@ -794,6 +798,24 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 	u32 status, tmp;
 	u32 flag = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
 
+	if (READ_ONCE(dsi->stop_at_frame_done)) {
+		/*
+		 * Stop a video stream left by the boot firmware inside the
+		 * gap after a frame, here in hard interrupt context, so that
+		 * no new frame starts before the stream is stopped.
+		 */
+		tmp = readl(dsi->regs + DSI_INTSTA);
+		if (tmp & FRAME_DONE_INT_FLAG) {
+			writel(0, dsi->regs + DSI_INTEN);
+			writel(CMD_MODE, dsi->regs + DSI_MODE_CTRL);
+			writel(0, dsi->regs + DSI_START);
+			mtk_dsi_mask(dsi, DSI_INTSTA, FRAME_DONE_INT_FLAG, 0);
+			WRITE_ONCE(dsi->stop_at_frame_done, false);
+			wake_up(&dsi->irq_wait_queue);
+			return IRQ_HANDLED;
+		}
+	}
+
 	status = readl(dsi->regs + DSI_INTSTA) & flag;
 
 	if (status) {
@@ -1136,6 +1158,59 @@ unsigned int mtk_dsi_encoder_index(struct device *dev)
 	return encoder_index;
 }
 
+/*
+ * The boot firmware can leave the DSI streaming video. Resetting the engine
+ * in the middle of a frame leaves the pipeline above it stalled mid-frame:
+ * on MT6789 the OVL layers then never go idle, and the OVL gets stuck when
+ * it is stopped during the first modeset (no frame done interrupts, so no
+ * vblank). Stop the stream at the end of a frame before the reset.
+ */
+static void mtk_dsi_stop_boot_video(struct mtk_dsi *dsi)
+{
+	struct device *dev = dsi->host.dev;
+	u32 val;
+
+	if (!dsi->driver_data->has_frame_done_int)
+		return;
+	if (clk_prepare_enable(dsi->engine_clk))
+		return;
+	if (clk_prepare_enable(dsi->digital_clk))
+		goto out_engine_clk;
+
+	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
+		/* Replace the interrupt setup left by the firmware. */
+		writel(0, dsi->regs + DSI_INTEN);
+		synchronize_irq(dsi->irq);
+		writel(0, dsi->regs + DSI_INTSTA);
+
+		WRITE_ONCE(dsi->stop_at_frame_done, true);
+		writel(FRAME_DONE_INT_FLAG, dsi->regs + DSI_INTEN);
+		if (!wait_event_timeout(dsi->irq_wait_queue,
+					!READ_ONCE(dsi->stop_at_frame_done),
+					msecs_to_jiffies(100))) {
+			WRITE_ONCE(dsi->stop_at_frame_done, false);
+			writel(0, dsi->regs + DSI_INTEN);
+			synchronize_irq(dsi->irq);
+			dev_warn(dev, "boot video stream did not reach a frame end\n");
+			mtk_dsi_set_cmd_mode(dsi);
+			mtk_dsi_stop(dsi);
+		}
+		/*
+		 * The engine finishes the frame end after the stop; resetting
+		 * it while it is still busy leaves it unable to send commands.
+		 */
+		if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+				       !(val & DSI_BUSY), 10, 100 * USEC_PER_MSEC))
+			dev_warn(dev, "DSI still busy after stopping the boot video stream (INTSTA %#x)\n",
+				 val);
+		writel(0, dsi->regs + DSI_INTSTA);
+	}
+
+	clk_disable_unprepare(dsi->digital_clk);
+out_engine_clk:
+	clk_disable_unprepare(dsi->engine_clk);
+}
+
 static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 {
 	int ret;
@@ -1145,6 +1220,8 @@ static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 	ret = mtk_dsi_encoder_init(drm, dsi);
 	if (ret)
 		return ret;
+
+	mtk_dsi_stop_boot_video(dsi);
 
 	return device_reset_optional(dev);
 }
@@ -1499,6 +1576,7 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	dsi->host.dev = dev;
 
 	init_waitqueue_head(&dsi->irq_wait_queue);
+	dsi->irq = irq_num;
 
 	platform_set_drvdata(pdev, dsi);
 
