@@ -654,6 +654,18 @@ static void mtk_crtc_ddp_irq(void *data)
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
 	struct drm_device *dev = mtk_crtc->base.dev;
+#endif
+
+	/*
+	 * The vblank callback is registered when the CRTC is created, but the
+	 * CRTC only gets a state in drm_mode_config_reset(). A pipeline left
+	 * running by the boot firmware raises frame-done interrupts in
+	 * between, and mtk_crtc_ddp_config() would dereference the NULL state.
+	 */
+	if (!crtc->state)
+		return;
+
+#if IS_REACHABLE(CONFIG_MTK_CMDQ)
 	if (!priv->data->shadow_register && !mtk_crtc->cmdq_client.chan)
 		mtk_crtc_ddp_config(crtc, NULL);
 	else if (mtk_crtc->cmdq_vblank_cnt > 0 && --mtk_crtc->cmdq_vblank_cnt == 0)
