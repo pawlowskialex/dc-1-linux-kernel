@@ -9,6 +9,7 @@
 
 #include <linux/clk.h>
 #include <linux/component.h>
+#include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -24,6 +25,8 @@
 #define OVL_FME_CPL_INT					BIT(1)
 #define DISP_REG_OVL_INTSTA			0x0008
 #define DISP_REG_OVL_EN				0x000c
+#define OVL_EN						BIT(0)
+#define OVL_BYPASS_SHADOW				BIT(22)
 #define DISP_REG_OVL_RST			0x0014
 #define DISP_REG_OVL_ROI_SIZE			0x0020
 #define DISP_REG_OVL_DATAPATH_CON		0x0024
@@ -43,6 +46,8 @@
 #define DISP_REG_OVL_RDMA_GMC(n)		(0x00c8 + 0x20 * (n))
 #define DISP_REG_OVL_ADDR_MT2701		0x0040
 #define DISP_REG_OVL_CLRFMT_EXT			0x02d0
+#define DISP_REG_OVL_FLOW_CTRL_DBG		0x0240
+#define OVL_FLOW_LAYER_IDLE(n)				BIT(19 - (n))
 #define OVL_CON_CLRFMT_BIT_DEPTH_MASK(n)		(GENMASK(1, 0) << (4 * (n)))
 #define OVL_CON_CLRFMT_BIT_DEPTH(depth, n)		((depth) << (4 * (n)))
 #define OVL_CON_CLRFMT_8_BIT				(0)
@@ -150,6 +155,8 @@ struct mtk_disp_ovl_data {
 	const u32 *formats;
 	size_t num_formats;
 	bool supports_clrfmt_ext;
+	bool bypass_shadow;
+	bool drain_layers_on_stop;
 };
 
 /*
@@ -269,6 +276,7 @@ void mtk_ovl_clk_disable(struct device *dev)
 void mtk_ovl_start(struct device *dev)
 {
 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+	u32 en = OVL_EN;
 
 	if (ovl->data->smi_id_en) {
 		unsigned int reg;
@@ -277,14 +285,51 @@ void mtk_ovl_start(struct device *dev)
 		reg = reg | OVL_LAYER_SMI_ID_EN;
 		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_DATAPATH_CON);
 	}
-	writel_relaxed(0x1, ovl->regs + DISP_REG_OVL_EN);
+	if (ovl->data->bypass_shadow)
+		en |= OVL_BYPASS_SHADOW;
+	writel_relaxed(en, ovl->regs + DISP_REG_OVL_EN);
+}
+
+/*
+ * Clearing OVL_EN while a layer is still fetching from memory leaves some
+ * OVLs stuck in their internal reset. Turn all layers off and wait for
+ * them to drain first. This matters when the boot firmware left the OVL
+ * scanning out, as the layers are otherwise already off when the CRTC is
+ * disabled.
+ */
+static void mtk_ovl_drain_layers(struct device *dev)
+{
+	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+	unsigned int i;
+	u32 idle = 0;
+	u32 val;
+
+	for (i = 0; i < ovl->data->layer_nr; i++) {
+		writel(0, ovl->regs + DISP_REG_OVL_RDMA_CTRL(i));
+		idle |= OVL_FLOW_LAYER_IDLE(i);
+	}
+	writel(0, ovl->regs + DISP_REG_OVL_SRC_CON);
+
+	if (readl_poll_timeout(ovl->regs + DISP_REG_OVL_FLOW_CTRL_DBG, val,
+			       (val & idle) == idle, 10, 100 * USEC_PER_MSEC))
+		dev_warn(dev, "layers still busy (flow %#x)\n", val);
 }
 
 void mtk_ovl_stop(struct device *dev)
 {
 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+	u32 en = 0;
 
-	writel_relaxed(0x0, ovl->regs + DISP_REG_OVL_EN);
+	if (ovl->data->bypass_shadow) {
+		/* Make the layer and enable writes below take effect now. */
+		en = OVL_BYPASS_SHADOW;
+		writel(readl(ovl->regs + DISP_REG_OVL_EN) | en,
+		       ovl->regs + DISP_REG_OVL_EN);
+	}
+	if (ovl->data->drain_layers_on_stop)
+		mtk_ovl_drain_layers(dev);
+
+	writel_relaxed(en, ovl->regs + DISP_REG_OVL_EN);
 	if (ovl->data->smi_id_en) {
 		unsigned int reg;
 
@@ -730,6 +775,36 @@ static const struct mtk_disp_ovl_data mt8183_ovl_2l_driver_data = {
 	.num_formats = ARRAY_SIZE(mt8173_formats),
 };
 
+static const struct mtk_disp_ovl_data mt6789_ovl_driver_data = {
+	.addr = DISP_REG_OVL_ADDR_MT8173,
+	.gmc_bits = 10,
+	.layer_nr = 4,
+	.fmt_rgb565_is_0 = true,
+	.smi_id_en = true,
+	.blend_modes = BIT(DRM_MODE_BLEND_PREMULTI) |
+		       BIT(DRM_MODE_BLEND_COVERAGE) |
+		       BIT(DRM_MODE_BLEND_PIXEL_NONE),
+	.formats = mt8173_formats,
+	.num_formats = ARRAY_SIZE(mt8173_formats),
+	.bypass_shadow = true,
+	.drain_layers_on_stop = true,
+};
+
+static const struct mtk_disp_ovl_data mt6789_ovl_2l_driver_data = {
+	.addr = DISP_REG_OVL_ADDR_MT8173,
+	.gmc_bits = 10,
+	.layer_nr = 2,
+	.fmt_rgb565_is_0 = true,
+	.smi_id_en = true,
+	.blend_modes = BIT(DRM_MODE_BLEND_PREMULTI) |
+		       BIT(DRM_MODE_BLEND_COVERAGE) |
+		       BIT(DRM_MODE_BLEND_PIXEL_NONE),
+	.formats = mt8173_formats,
+	.num_formats = ARRAY_SIZE(mt8173_formats),
+	.bypass_shadow = true,
+	.drain_layers_on_stop = true,
+};
+
 static const struct mtk_disp_ovl_data mt8192_ovl_driver_data = {
 	.addr = DISP_REG_OVL_ADDR_MT8173,
 	.gmc_bits = 10,
@@ -774,6 +849,10 @@ static const struct mtk_disp_ovl_data mt8195_ovl_driver_data = {
 static const struct of_device_id mtk_disp_ovl_driver_dt_match[] = {
 	{ .compatible = "mediatek,mt2701-disp-ovl",
 	  .data = &mt2701_ovl_driver_data},
+	{ .compatible = "mediatek,mt6789-disp-ovl",
+	  .data = &mt6789_ovl_driver_data},
+	{ .compatible = "mediatek,mt6789-disp-ovl-2l",
+	  .data = &mt6789_ovl_2l_driver_data},
 	{ .compatible = "mediatek,mt8167-disp-ovl",
 	  .data = &mt8167_ovl_driver_data},
 	{ .compatible = "mediatek,mt8173-disp-ovl",
