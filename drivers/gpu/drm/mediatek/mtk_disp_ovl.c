@@ -171,11 +171,20 @@ static irqreturn_t mtk_disp_ovl_irq_handler(int irq, void *dev_id)
 {
 	struct mtk_disp_ovl *priv = dev_id;
 
+	if (!readl(priv->regs + DISP_REG_OVL_INTSTA))
+		return IRQ_NONE;
+
 	/* Clear frame completion interrupt */
 	writel(0x0, priv->regs + DISP_REG_OVL_INTSTA);
 
+	/*
+	 * The boot firmware may leave the OVL running with its interrupt
+	 * enabled, so this can fire before a CRTC has registered a vblank
+	 * callback. The interrupt has been acknowledged, so report it as
+	 * handled, or the spurious interrupt detector disables the line.
+	 */
 	if (!priv->vblank_cb)
-		return IRQ_NONE;
+		return IRQ_HANDLED;
 
 	priv->vblank_cb(priv->vblank_cb_data);
 
