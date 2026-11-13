@@ -18,6 +18,7 @@ struct device;
 struct device_node;
 struct drm_crtc;
 struct drm_device;
+struct drm_dsc_config;
 struct mtk_plane_state;
 struct drm_crtc_state;
 
@@ -90,6 +91,9 @@ struct mtk_ddp_comp_funcs {
 	void (*remove)(struct device *dev, struct mtk_mutex *mutex);
 	unsigned int (*encoder_index)(struct device *dev);
 	enum drm_mode_status (*mode_valid)(struct device *dev, const struct drm_display_mode *mode);
+	const struct drm_dsc_config *(*get_dsc_config)(struct device *dev);
+	void (*set_dsc_config)(struct device *dev,
+			       const struct drm_dsc_config *dsc);
 };
 
 struct mtk_ddp_comp {
@@ -345,6 +349,23 @@ static inline void mtk_ddp_comp_encoder_index_set(struct mtk_ddp_comp *comp)
 {
 	if (comp->funcs && comp->funcs->encoder_index)
 		comp->encoder_index = (int)comp->funcs->encoder_index(comp->dev);
+}
+
+/* The DSC configuration of the sink, if an output component has one */
+static inline const struct drm_dsc_config *
+mtk_ddp_comp_get_dsc_config(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->get_dsc_config)
+		return comp->funcs->get_dsc_config(comp->dev);
+	return NULL;
+}
+
+/* Tell a component that compresses the stream what to compress it for */
+static inline void mtk_ddp_comp_set_dsc_config(struct mtk_ddp_comp *comp,
+					       const struct drm_dsc_config *dsc)
+{
+	if (comp->funcs && comp->funcs->set_dsc_config)
+		comp->funcs->set_dsc_config(comp->dev, dsc);
 }
 
 int mtk_ddp_comp_get_id(struct device_node *node,

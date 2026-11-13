@@ -1016,6 +1016,7 @@ int mtk_crtc_create(struct drm_device *drm_dev, const unsigned int *path,
 		    unsigned int num_conn_routes)
 {
 	struct mtk_drm_private *priv = drm_dev->dev_private;
+	const struct drm_dsc_config *dsc;
 	struct device *dev = drm_dev->dev;
 	struct mtk_crtc *mtk_crtc;
 	unsigned int num_comp_planes = 0;
@@ -1096,6 +1097,12 @@ int mtk_crtc_create(struct drm_device *drm_dev, const unsigned int *path,
 		mtk_ddp_comp_register_vblank_cb(comp, mtk_crtc_ddp_irq,
 						&mtk_crtc->base);
 	}
+
+	/* A sink that takes a compressed stream gets it from this path */
+	dsc = mtk_ddp_comp_get_dsc_config(mtk_crtc->ddp_comp[path_len - 1]);
+	if (dsc)
+		for (i = 0; i < mtk_crtc->ddp_comp_nr; i++)
+			mtk_ddp_comp_set_dsc_config(mtk_crtc->ddp_comp[i], dsc);
 
 	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++)
 		num_comp_planes += mtk_crtc_num_comp_planes(mtk_crtc, i);
