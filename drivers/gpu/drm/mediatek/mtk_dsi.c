@@ -157,6 +157,9 @@
 #define DATA_0				GENMASK(23, 16)
 #define DATA_1				GENMASK(31, 24)
 
+/* How long the IRQ handler acknowledges a busy engine before giving up */
+#define DSI_IRQ_BUSY_TIMEOUT_US		1000
+
 #define NS_TO_CYCLE(n, c)    ((n) / (c) + (((n) % (c)) ? 1 : 0))
 
 #define MTK_DSI_HOST_IS_READ(type) \
@@ -638,6 +641,14 @@ static int mtk_dsi_wait_for_irq_done(struct mtk_dsi *dsi, u32 irq_flag,
 	return -ETIMEDOUT;
 }
 
+/* Acknowledge the engine, and tell what its interrupt status is then */
+static u32 mtk_dsi_rack(struct mtk_dsi *dsi)
+{
+	mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+
+	return readl(dsi->regs + DSI_INTSTA);
+}
+
 static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 {
 	struct mtk_dsi *dsi = dev_id;
@@ -647,10 +658,11 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 	status = readl(dsi->regs + DSI_INTSTA) & flag;
 
 	if (status) {
-		do {
-			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
-			tmp = readl(dsi->regs + DSI_INTSTA);
-		} while (tmp & DSI_BUSY);
+		if (read_poll_timeout_atomic(mtk_dsi_rack, tmp, !(tmp & DSI_BUSY),
+					     1, DSI_IRQ_BUSY_TIMEOUT_US, false,
+					     dsi))
+			dev_err_ratelimited(dsi->host.dev,
+					    "DSI stays busy, INTSTA %#x\n", tmp);
 
 		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
 		mtk_dsi_irq_data_set(dsi, status);
