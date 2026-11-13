@@ -72,6 +72,7 @@ struct mtk_disp_rdma_data {
 	unsigned int fifo_size;
 	const u32 *formats;
 	size_t num_formats;
+	bool no_output_threshold;
 };
 
 /*
@@ -204,9 +205,13 @@ void mtk_rdma_config(struct device *dev, unsigned int width,
 	 * Enable FIFO underflow since DSI and DPI can't be blocked.
 	 * Keep the FIFO pseudo size reset default of 8 KiB. Set the
 	 * output threshold to 70% of max fifo size to make sure the
-	 * threhold will not overflow
+	 * threhold will not overflow, unless the SoC wants the output to
+	 * start as soon as there is data.
 	 */
-	threshold = rdma_fifo_size * 7 / 10;
+	if (rdma->data->no_output_threshold)
+		threshold = 0;
+	else
+		threshold = rdma_fifo_size * 7 / 10;
 	reg = RDMA_FIFO_UNDERFLOW_EN |
 	      RDMA_FIFO_PSEUDO_SIZE(rdma_fifo_size) |
 	      RDMA_OUTPUT_VALID_FIFO_THRESHOLD(threshold);
@@ -382,6 +387,14 @@ static const struct mtk_disp_rdma_data mt2701_rdma_driver_data = {
 	.num_formats = ARRAY_SIZE(mt8173_formats),
 };
 
+static const struct mtk_disp_rdma_data mt6789_rdma_driver_data = {
+	/* FIFO pseudo size used by the vendor firmware: 0xbf6 16-byte units */
+	.fifo_size = 48992,
+	.formats = mt8173_formats,
+	.num_formats = ARRAY_SIZE(mt8173_formats),
+	.no_output_threshold = true,
+};
+
 static const struct mtk_disp_rdma_data mt8173_rdma_driver_data = {
 	.fifo_size = SZ_8K,
 	.formats = mt8173_formats,
@@ -403,6 +416,8 @@ static const struct mtk_disp_rdma_data mt8195_rdma_driver_data = {
 static const struct of_device_id mtk_disp_rdma_driver_dt_match[] = {
 	{ .compatible = "mediatek,mt2701-disp-rdma",
 	  .data = &mt2701_rdma_driver_data},
+	{ .compatible = "mediatek,mt6789-disp-rdma",
+	  .data = &mt6789_rdma_driver_data},
 	{ .compatible = "mediatek,mt8173-disp-rdma",
 	  .data = &mt8173_rdma_driver_data},
 	{ .compatible = "mediatek,mt8183-disp-rdma",
