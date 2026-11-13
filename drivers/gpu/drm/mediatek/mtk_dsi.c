@@ -18,6 +18,8 @@
 #include <video/mipi_display.h>
 #include <video/videomode.h>
 
+#include <drm/display/drm_dsc.h>
+#include <drm/display/drm_dsc_helper.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
@@ -70,12 +72,13 @@
 #define HSTX_CKLP_EN			BIT(16)
 
 #define DSI_PSCTRL		0x1c
-#define DSI_PS_WC			GENMASK(13, 0)
-#define DSI_PS_SEL			GENMASK(17, 16)
+#define DSI_PS_WC			GENMASK(14, 0)
+#define DSI_PS_SEL			GENMASK(19, 16)
 #define PACKED_PS_16BIT_RGB565		0
 #define PACKED_PS_18BIT_RGB666		1
 #define LOOSELY_PS_24BIT_RGB666		2
 #define PACKED_PS_24BIT_RGB888		3
+#define COMPRESSED_PS_DSC		5
 
 #define DSI_VSA_NL		0x20
 #define DSI_VBP_NL		0x24
@@ -223,6 +226,7 @@ struct mtk_dsi {
 
 	unsigned long mode_flags;
 	enum mipi_dsi_pixel_format format;
+	const struct drm_dsc_config *dsc;
 	unsigned int lanes;
 	struct videomode vm;
 	struct mtk_phy_timing phy_timing;
@@ -401,36 +405,56 @@ static void mtk_dsi_rxtx_control(struct mtk_dsi *dsi)
 	writel(regval, dsi->regs + DSI_TXRX_CTRL);
 }
 
-static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
+/* Bits per pixel on the link: the compressed rate when DSC is used */
+static int mtk_dsi_link_bpp(struct mtk_dsi *dsi)
 {
-	u32 dsi_buf_bpp, ps_val, ps_wc, vact_nl;
+	if (dsi->dsc)
+		return DIV_ROUND_UP(dsi->dsc->bits_per_pixel, 16);
+
+	return mipi_dsi_pixel_format_to_bpp(dsi->format);
+}
+
+/* Bytes of pixel data per line, compressed when DSC is used */
+static u32 mtk_dsi_ps_wc(struct mtk_dsi *dsi)
+{
+	if (dsi->dsc)
+		return dsi->dsc->slice_chunk_size * dsi->dsc->slice_count;
 
 	if (dsi->format == MIPI_DSI_FMT_RGB565)
-		dsi_buf_bpp = 2;
-	else
-		dsi_buf_bpp = 3;
+		return dsi->vm.hactive * 2;
 
-	/* Word count */
-	ps_wc = FIELD_PREP(DSI_PS_WC, dsi->vm.hactive * dsi_buf_bpp);
-	ps_val = ps_wc;
+	return dsi->vm.hactive * 3;
+}
 
-	/* Pixel Stream type */
+static u32 mtk_dsi_ps_sel(struct mtk_dsi *dsi)
+{
+	if (dsi->dsc)
+		return COMPRESSED_PS_DSC;
+
 	switch (dsi->format) {
 	default:
 		fallthrough;
 	case MIPI_DSI_FMT_RGB888:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_24BIT_RGB888);
-		break;
+		return PACKED_PS_24BIT_RGB888;
 	case MIPI_DSI_FMT_RGB666:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, LOOSELY_PS_24BIT_RGB666);
-		break;
+		return LOOSELY_PS_24BIT_RGB666;
 	case MIPI_DSI_FMT_RGB666_PACKED:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_18BIT_RGB666);
-		break;
+		return PACKED_PS_18BIT_RGB666;
 	case MIPI_DSI_FMT_RGB565:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_16BIT_RGB565);
-		break;
+		return PACKED_PS_16BIT_RGB565;
 	}
+}
+
+static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
+{
+	u32 ps_val, ps_wc, vact_nl;
+
+	/* Word count */
+	ps_wc = FIELD_PREP(DSI_PS_WC, mtk_dsi_ps_wc(dsi));
+	ps_val = ps_wc;
+
+	/* Pixel Stream type */
+	ps_val |= FIELD_PREP(DSI_PS_SEL, mtk_dsi_ps_sel(dsi));
 
 	if (config_vact) {
 		vact_nl = FIELD_PREP(VACT_NL, dsi->vm.vactive);
@@ -460,7 +484,7 @@ static void mtk_dsi_config_vdo_timing_per_frame_lp(struct mtk_dsi *dsi)
 		dsi_tmp_buf_bpp = 3;
 
 	da_hs_trail = dsi->phy_timing.da_hs_trail;
-	ps_wc = vm->hactive * dsi_tmp_buf_bpp;
+	ps_wc = mtk_dsi_ps_wc(dsi);
 
 	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO_SYNC_PULSE) {
 		horizontal_sync_active_byte =
@@ -565,7 +589,7 @@ static void mtk_dsi_config_vdo_timing_per_line_lp(struct mtk_dsi *dsi)
 		horizontal_backporch_byte =
 			roundup(horizontal_backporch_byte, dsi->lanes) - 2;
 		horizontal_backporch_byte -=
-			(vm->hactive * dsi_tmp_buf_bpp + 2) % dsi->lanes;
+			(mtk_dsi_ps_wc(dsi) + 2) % dsi->lanes;
 	}
 
 	writel(horizontal_sync_active_byte, dsi->regs + DSI_HSA_WC);
@@ -582,10 +606,15 @@ static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 	writel(vm->vfront_porch, dsi->regs + DSI_VFP_NL);
 	writel(vm->vactive, dsi->regs + DSI_VACT_NL);
 
-	if (dsi->driver_data->has_size_ctl)
+	if (dsi->driver_data->has_size_ctl) {
+		/* With DSC the width is that of the compressed line, in pixels */
+		u32 width = dsi->dsc ? DIV_ROUND_UP(mtk_dsi_ps_wc(dsi), 3) :
+				       vm->hactive;
+
 		writel(FIELD_PREP(DSI_HEIGHT, vm->vactive) |
-			FIELD_PREP(DSI_WIDTH, vm->hactive),
+			FIELD_PREP(DSI_WIDTH, width),
 			dsi->regs + DSI_SIZE_CON);
+	}
 
 	if (dsi->driver_data->support_per_frame_lp)
 		mtk_dsi_config_vdo_timing_per_frame_lp(dsi);
@@ -716,7 +745,7 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	if (++dsi->refcount != 1)
 		return 0;
 
-	ret = mipi_dsi_pixel_format_to_bpp(dsi->format);
+	ret = mtk_dsi_link_bpp(dsi);
 	if (ret < 0) {
 		dev_err(dev, "Unknown MIPI DSI format %d\n", dsi->format);
 		return ret;
@@ -913,7 +942,7 @@ mtk_dsi_bridge_mode_valid(struct drm_bridge *bridge,
 	struct mtk_dsi *dsi = bridge_to_dsi(bridge);
 	int bpp;
 
-	bpp = mipi_dsi_pixel_format_to_bpp(dsi->format);
+	bpp = mtk_dsi_link_bpp(dsi);
 	if (bpp < 0)
 		return MODE_ERROR;
 
@@ -989,6 +1018,13 @@ err_cleanup_encoder:
 	return ret;
 }
 
+const struct drm_dsc_config *mtk_dsi_get_dsc_config(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	return dsi->dsc;
+}
+
 unsigned int mtk_dsi_encoder_index(struct device *dev)
 {
 	struct mtk_dsi *dsi = dev_get_drvdata(dev);
@@ -1024,6 +1060,75 @@ static const struct component_ops mtk_dsi_component_ops = {
 	.unbind = mtk_dsi_unbind,
 };
 
+/*
+ * A DSC peripheral gives its picture and slice geometry, bit depths and DSC
+ * version. Complete its configuration with the rate control parameters the
+ * DSC standard recommends for these, as msm's dsi_populate_dsc_params() does;
+ * the DSC encoder in front of the host is programmed from the result, and the
+ * host sends its chunks.
+ */
+static int mtk_dsi_dsc_complete(struct mtk_dsi *dsi, struct drm_dsc_config *dsc)
+{
+	struct device *dev = dsi->host.dev;
+	unsigned int bpp = dsc->bits_per_pixel >> 4;
+	unsigned int bpc = dsc->bits_per_component;
+	int ret;
+
+	if (dsc->bits_per_pixel & 0xf) {
+		dev_err(dev, "fractional DSC bits per pixel are not supported\n");
+		return -EINVAL;
+	}
+
+	if (bpc != 8 && bpc != 10 && bpc != 12) {
+		dev_err(dev, "unsupported DSC bits per component %u\n", bpc);
+		return -EOPNOTSUPP;
+	}
+
+	if (!dsc->slice_width || !dsc->slice_height || !dsc->slice_count) {
+		dev_err(dev, "DSC slice geometry missing\n");
+		return -EINVAL;
+	}
+
+	dsc->simple_422 = 0;
+	dsc->convert_rgb = 1;
+	dsc->vbr_enable = 0;
+
+	drm_dsc_set_const_params(dsc);
+	drm_dsc_set_rc_buf_thresh(dsc);
+
+	ret = drm_dsc_setup_rc_params(dsc, dsc->dsc_version_minor == 1 ?
+				      DRM_DSC_1_1_PRE_SCR : DRM_DSC_1_2_444);
+	if (ret) {
+		dev_err(dev, "no DSC rate control parameters for %u bpc, %u bpp\n",
+			bpc, bpp);
+		return ret;
+	}
+
+	/*
+	 * DSC 1.2 recommends a first line BPG offset that grows with the slice
+	 * height (the DSC 1.2a C model's formula, as in i915), where the table
+	 * has the DSC 1.1 value.
+	 */
+	if (dsc->dsc_version_minor >= 2) {
+		u32 offset;
+
+		if (dsc->slice_height >= 8)
+			offset = 12 + 9 * min(34, dsc->slice_height - 8) / 100;
+		else
+			offset = 2 * (dsc->slice_height - 1);
+		dsc->first_line_bpg_offset = min(offset, 9 * bpc - 3 * bpp);
+	}
+
+	dsc->initial_scale_value = drm_dsc_initial_scale_value(dsc);
+	dsc->line_buf_depth = bpc + 1;
+
+	ret = drm_dsc_compute_rc_parameters(dsc);
+	if (ret)
+		dev_err(dev, "cannot compute the DSC rate control parameters\n");
+
+	return ret;
+}
+
 static int mtk_dsi_host_attach(struct mipi_dsi_host *host,
 			       struct mipi_dsi_device *device)
 {
@@ -1035,10 +1140,17 @@ static int mtk_dsi_host_attach(struct mipi_dsi_host *host,
 	if (device->hs_rate > U32_MAX)
 		return -EINVAL;
 
+	if (device->dsc) {
+		ret = mtk_dsi_dsc_complete(dsi, device->dsc);
+		if (ret)
+			return ret;
+	}
+
 	dsi->lanes = device->lanes;
 	dsi->format = device->format;
 	dsi->mode_flags = device->mode_flags;
 	dsi->hs_rate = device->hs_rate;
+	dsi->dsc = device->dsc;
 	dsi->next_bridge = devm_drm_of_get_bridge(dev, dev->of_node, 1, 0);
 	if (IS_ERR(dsi->next_bridge)) {
 		ret = PTR_ERR(dsi->next_bridge);
