@@ -42,6 +42,20 @@ properties:
               - mediatek,mt6779-mfgcfg
               - mediatek,mt6779-vdecsys
               - mediatek,mt6779-vencsys
+              - mediatek,mt6789-camsys
+              - mediatek,mt6789-camsys-rawa
+              - mediatek,mt6789-camsys-rawb
+              - mediatek,mt6789-imgsys
+              - mediatek,mt6789-imp-iic-wrap-c
+              - mediatek,mt6789-imp-iic-wrap-en
+              - mediatek,mt6789-imp-iic-wrap-n
+              - mediatek,mt6789-imp-iic-wrap-w
+              - mediatek,mt6789-ipesys
+              - mediatek,mt6789-mcusys
+              - mediatek,mt6789-mdpsys
+              - mediatek,mt6789-mfgcfg
+              - mediatek,mt6789-vdecsys
+              - mediatek,mt6789-vencsys
               - mediatek,mt6797-imgsys
               - mediatek,mt6797-vdecsys
               - mediatek,mt6797-vencsys
