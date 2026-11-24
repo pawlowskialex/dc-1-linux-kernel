@@ -157,6 +157,7 @@ struct mtk_disp_ovl_data {
 	bool supports_clrfmt_ext;
 	bool bypass_shadow;
 	bool drain_layers_on_stop;
+	bool stop_boot_scanout;
 };
 
 /*
@@ -262,8 +263,26 @@ bool mtk_ovl_is_afbc_supported(struct device *dev)
 int mtk_ovl_clk_enable(struct device *dev)
 {
 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+	int ret;
 
-	return clk_prepare_enable(ovl->clk);
+	ret = clk_prepare_enable(ovl->clk);
+	if (ret)
+		return ret;
+
+	/*
+	 * The CRTC enables the clocks before it routes the pipeline and
+	 * resets the OVL. The OVL is only still enabled at this point if the
+	 * boot loader left it scanning out, possibly blending another OVL's
+	 * output as its background. Stop it cleanly, and make it use its own
+	 * background, before the pipeline is changed underneath it.
+	 */
+	if (ovl->data->stop_boot_scanout &&
+	    readl(ovl->regs + DISP_REG_OVL_EN) & OVL_EN) {
+		mtk_ovl_stop(dev);
+		mtk_ovl_bgclr_in_off(dev);
+	}
+
+	return 0;
 }
 
 void mtk_ovl_clk_disable(struct device *dev)
@@ -788,6 +807,7 @@ static const struct mtk_disp_ovl_data mt6789_ovl_driver_data = {
 	.num_formats = ARRAY_SIZE(mt8173_formats),
 	.bypass_shadow = true,
 	.drain_layers_on_stop = true,
+	.stop_boot_scanout = true,
 };
 
 static const struct mtk_disp_ovl_data mt6789_ovl_2l_driver_data = {
@@ -803,6 +823,7 @@ static const struct mtk_disp_ovl_data mt6789_ovl_2l_driver_data = {
 	.num_formats = ARRAY_SIZE(mt8173_formats),
 	.bypass_shadow = true,
 	.drain_layers_on_stop = true,
+	.stop_boot_scanout = true,
 };
 
 static const struct mtk_disp_ovl_data mt8192_ovl_driver_data = {
