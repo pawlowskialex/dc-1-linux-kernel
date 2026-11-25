@@ -19,6 +19,14 @@
 	model = "Daylight Computer DC-1";
 	compatible = "daylight,dc-1", "mediatek,mt8781", "mediatek,mt6789";
 
+	aliases {
+		i2c0 = &i2c0;
+		i2c2 = &i2c2;
+		i2c5 = &i2c5;
+		i2c6 = &i2c6;
+		i2c9 = &i2c9;
+	};
+
 	chosen {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -262,6 +270,38 @@
 	};
 };
 
+&i2c2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	frontlight_amber: backlight@3c {
+		compatible = "richtek,rt4539";
+		reg = <0x3c>;
+		enable-gpios = <&pio 99 GPIO_ACTIVE_HIGH>;
+		label = "frontlight-amber";
+		led-sources = <0 1 3>;
+		led-max-microamp = <16160>;
+	};
+};
+
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	frontlight_white: backlight@3c {
+		compatible = "richtek,rt4539";
+		reg = <0x3c>;
+		enable-gpios = <&pio 98 GPIO_ACTIVE_HIGH>;
+		label = "frontlight-white";
+		led-sources = <0 1 3>;
+		led-max-microamp = <16160>;
+	};
+};
+
 &i2c6 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c6_pins>;
@@ -423,6 +463,24 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO130__FUNC_SCL0>,
 				 <PINMUX_GPIO131__FUNC_SDA0>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c2_pins: i2c2-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO134__FUNC_SCL2>,
+				 <PINMUX_GPIO135__FUNC_SDA2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c5_pins: i2c5-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO140__FUNC_SCL5>,
+				 <PINMUX_GPIO141__FUNC_SDA5>;
 			bias-pull-up;
 			input-enable;
 		};
