@@ -339,6 +339,16 @@ config COMMON_CLK_MT6789_MFGCFG
 	help
 	  This driver supports Mediatek MT6789 mfgcfg clocks.
 
+config COMMON_CLK_MT6789_MMSYS
+	tristate "Clock driver for Mediatek MT6789 mmsys clocks"
+	depends on COMMON_CLK_MT6789
+	default COMMON_CLK_MT6789
+	help
+	  This driver supports the clock gates of the MediaTek MT6789
+	  multimedia system (mmsys). They feed the display pipeline: the
+	  overlay and read DMA engines, the display post-processing blocks,
+	  the DSI host and the multimedia SMI bus.
+
 config COMMON_CLK_MT6789_VDECSYS
 	tristate "Clock driver for Mediatek MT6789 vdecsys clocks"
 	depends on COMMON_CLK_MT6789
