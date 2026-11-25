@@ -31,6 +31,18 @@ properties:
   reg:
     maxItems: 1
 
+  resets:
+    minItems: 3
+    maxItems: 4
+
+  reset-names:
+    minItems: 3
+    items:
+      - const: hci_rst
+      - const: unipro_rst
+      - const: crypto_rst
+      - const: mphy_rst
+
   vcc-supply: true
 
   mediatek,ufs-disable-mcq:
