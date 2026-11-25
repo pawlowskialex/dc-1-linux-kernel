@@ -78,6 +78,7 @@ properties:
       - items:
           - enum:
               - mediatek,mt2712-tphy
+              - mediatek,mt6789-tphy
               - mediatek,mt6893-tphy
               - mediatek,mt7629-tphy
               - mediatek,mt7981-tphy
@@ -246,6 +247,13 @@ patternProperties:
       mediatek,bc12:
         description:
           Specify the flag to enable BC1.2 if support it
+        type: boolean
+
+      mediatek,force-vbus-valid:
+        description:
+          VBUS is not connected to the port's session detection, e.g. because
+          a USB Type-C port controller handles it. Report a valid VBUS
+          session while the port is in device or host mode (U2 phy).
         type: boolean
 
       mediatek,force-mode:
