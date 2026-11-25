@@ -543,6 +543,10 @@ static const struct mtk_ddp_comp_funcs ddp_dsi = {
 	.start = mtk_dsi_ddp_start,
 	.stop = mtk_dsi_ddp_stop,
 	.encoder_index = mtk_dsi_encoder_index,
+	.vrr_enable = mtk_dsi_vrr_enable,
+	.vrr_disable = mtk_dsi_vrr_disable,
+	.vrr_state = mtk_dsi_vrr_state,
+	.vrr_start_frame = mtk_dsi_vrr_start_frame,
 	.get_dsc_config = mtk_dsi_get_dsc_config,
 };
 
