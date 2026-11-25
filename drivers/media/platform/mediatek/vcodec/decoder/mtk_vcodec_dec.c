@@ -142,12 +142,8 @@ static int stateless_decoder_cmd(struct file *file, void *priv, struct v4l2_deco
 	mtk_v4l2_vdec_dbg(3, ctx, "decoder cmd=%u", cmd->cmd);
 	switch (cmd->cmd) {
 	case V4L2_DEC_CMD_FLUSH:
-		/*
-		 * If the flag of the output buffer is equals V4L2_BUF_FLAG_M2M_HOLD_CAPTURE_BUF,
-		 * this command will prevent dequeueing the capture buffer containing the last
-		 * decoded frame. Or do nothing
-		 */
-		break;
+		/* release a held capture buffer once its last OUTPUT buffer is done */
+		return v4l2_m2m_ioctl_stateless_decoder_cmd(file, priv, cmd);
 	default:
 		mtk_v4l2_vdec_err(ctx, "invalid stateless decoder cmd=%u", cmd->cmd);
 		return -EINVAL;

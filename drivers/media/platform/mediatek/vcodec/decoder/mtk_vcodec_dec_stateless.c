@@ -388,6 +388,19 @@ static void mtk_vdec_worker(struct work_struct *work)
 	}
 
 	v4l2_ctrl_request_complete(mreq, &ctx->ctrl_hdl);
+	if (dev->vdec_pdata->fw_less) {
+		/*
+		 * Return both buffers, unless the OUTPUT buffer asks to hold the
+		 * CAPTURE buffer for the next one (e.g. the second field of this
+		 * frame). The m2m core returns a held buffer once an OUTPUT
+		 * buffer with another timestamp comes.
+		 */
+		v4l2_m2m_buf_done_and_job_finish(dev->m2m_dev_dec, ctx->m2m_ctx, buf_state);
+		/* the references cap_to_disp and the end of this function drop */
+		kref_put(&req->refcount, mtk_vcodec_dec_request_release);
+		kref_put(&req->refcount, mtk_vcodec_dec_request_release);
+		return;
+	}
 	v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
 	v4l2_m2m_buf_done(vb2_v4l2_src, buf_state);
 
@@ -891,6 +904,9 @@ static void mtk_init_vdec_params(struct mtk_vcodec_dec_ctx *ctx)
 	/* Support request api for output plane */
 	src_vq->supports_requests = true;
 	src_vq->requires_requests = true;
+	/* decoders programmed by the kernel can decode two fields into one buffer */
+	if (ctx->dev->vdec_pdata->fw_less)
+		src_vq->subsystem_flags |= VB2_V4L2_FL_SUPPORTS_M2M_HOLD_CAPTURE_BUF;
 }
 
 static int vb2ops_vdec_out_buf_validate(struct vb2_buffer *vb)
