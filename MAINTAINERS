@@ -24101,6 +24101,13 @@ F:	include/linux/rhashtable.h
 F:	lib/rhashtable.c
 F:	lib/test_rhashtable.c
 
+RICHTEK RT4539 BACKLIGHT DRIVER
+M:	Alex Pawlowski <pawlowski.alx@gmail.com>
+L:	dri-devel@lists.freedesktop.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/leds/backlight/richtek,rt4539.yaml
+F:	drivers/video/backlight/rt4539.c
+
 RICOH R5C592 MEMORYSTICK DRIVER
 M:	Maxim Levitsky <maximlevitsky@gmail.com>
 S:	Maintained
