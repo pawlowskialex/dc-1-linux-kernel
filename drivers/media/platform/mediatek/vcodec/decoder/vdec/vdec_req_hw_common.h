@@ -176,5 +176,6 @@ bool vdec_hw_buf_fits(struct vb2_buffer *vb, const struct vdec_hw_need *need,
 
 int vdec_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 int vdec_h264_hw_try_ctrl(struct v4l2_ctrl *ctrl);
+int vdec_vp8_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 
 #endif

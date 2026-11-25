@@ -964,7 +964,7 @@ const struct mtk_vcodec_dec_pdata mtk_vdec_6789_pdata = {
 	.is_subdev_supported = false,
 	.hw_arch = MTK_VDEC_PURE_SINGLE_CORE,
 	.fw_less = true,
-	.capability = MTK_VDEC_IS_SUPPORT_10BIT,
+	.capability = MTK_VDEC_IS_SUPPORT_10BIT | MTK_VDEC_FORMAT_VP8_FRAME,
 };
 
 const struct mtk_vcodec_dec_pdata mtk_vdec_8183_pdata = {
