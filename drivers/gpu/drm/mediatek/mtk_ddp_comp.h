@@ -79,6 +79,7 @@ struct mtk_ddp_comp_funcs {
 	void (*unregister_vblank_cb)(struct device *dev);
 	void (*enable_vblank)(struct device *dev);
 	void (*disable_vblank)(struct device *dev);
+	bool (*frame_idle)(struct device *dev);
 	unsigned int (*supported_rotations)(struct device *dev);
 	unsigned int (*layer_nr)(struct device *dev);
 	int (*layer_check)(struct device *dev,
@@ -367,6 +368,15 @@ static inline void mtk_ddp_comp_encoder_index_set(struct mtk_ddp_comp *comp)
 {
 	if (comp->funcs && comp->funcs->encoder_index)
 		comp->encoder_index = (int)comp->funcs->encoder_index(comp->dev);
+}
+
+/* false also if the component cannot tell */
+static inline bool mtk_ddp_comp_frame_idle(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->frame_idle)
+		return comp->funcs->frame_idle(comp->dev);
+
+	return false;
 }
 
 static inline bool mtk_ddp_comp_vrr_enable(struct mtk_ddp_comp *comp)

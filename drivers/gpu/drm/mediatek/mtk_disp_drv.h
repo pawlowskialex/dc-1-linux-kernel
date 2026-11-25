@@ -108,6 +108,7 @@ void mtk_ovl_register_vblank_cb(struct device *dev,
 				void *vblank_cb_data);
 void mtk_ovl_unregister_vblank_cb(struct device *dev);
 void mtk_ovl_enable_vblank(struct device *dev);
+bool mtk_ovl_frame_idle(struct device *dev);
 void mtk_ovl_disable_vblank(struct device *dev);
 u32 mtk_ovl_get_blend_modes(struct device *dev);
 const u32 *mtk_ovl_get_formats(struct device *dev);
