@@ -552,6 +552,24 @@
 					};
 				};
 
+				power-domain@MT6789_POWER_DOMAIN_DISP {
+					reg = <MT6789_POWER_DOMAIN_DISP>;
+					clocks = <&topckgen CLK_TOP_DISP_SEL>,
+						 <&topckgen CLK_TOP_MDP_SEL>,
+						 <&mmsys CLK_MM_SMI_INFRA>,
+						 <&mmsys CLK_MM_SMI_COMMON>,
+						 <&mmsys CLK_MM_SMI_GALS>,
+						 <&mmsys CLK_MM_SMI_IOMMU>,
+						 <&mdpsys CLK_MDP_SMI0>;
+					clock-names = "disp", "mdp",
+						      "subsys-smi-infra",
+						      "subsys-smi-common",
+						      "subsys-smi-gals",
+						      "subsys-smi-iommu",
+						      "subsys-mdp-smi";
+					#power-domain-cells = <0>;
+				};
+
 				power-domain@MT6789_POWER_DOMAIN_AUDIO {
 					reg = <MT6789_POWER_DOMAIN_AUDIO>;
 					clocks = <&topckgen CLK_TOP_AUD_INTBUS_SEL>,
@@ -839,6 +857,16 @@
 			#clock-cells = <1>;
 		};
 
+		mipi_tx0: dsi-phy@11f60000 {
+			compatible = "mediatek,mt6789-mipi-tx", "mediatek,mt8183-mipi-tx";
+			reg = <0 0x11f60000 0 0x1000>;
+			clocks = <&clk26m>;
+			clock-output-names = "mipi_tx0_pll";
+			#clock-cells = <0>;
+			#phy-cells = <0>;
+			status = "disabled";
+		};
+
 		ufsphy: ufs-phy@11fa0000 {
 			compatible = "mediatek,mt6789-ufsphy", "mediatek,mt8183-ufsphy";
 			reg = <0 0x11fa0000 0 0xc000>;
@@ -869,6 +897,49 @@
 		mfgcfg: clock-controller@13fbf000 {
 			compatible = "mediatek,mt6789-mfgcfg", "syscon";
 			reg = <0 0x13fbf000 0 0x1000>;
+			#clock-cells = <1>;
+		};
+
+		mmsys: syscon@14000000 {
+			compatible = "mediatek,mt6789-mmsys", "syscon";
+			reg = <0 0x14000000 0 0x1000>;
+			#clock-cells = <1>;
+		};
+
+		dsi0: dsi@14013000 {
+			compatible = "mediatek,mt6789-dsi";
+			reg = <0 0x14013000 0 0x1000>;
+			interrupts = <GIC_SPI 301 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&mmsys CLK_MM_DSI0>,
+				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
+				 <&mipi_tx0>;
+			clock-names = "engine", "digital", "hs";
+			phys = <&mipi_tx0>;
+			phy-names = "dphy";
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+				};
+
+				port@1 {
+					reg = <1>;
+
+					dsi0_out: endpoint { };
+				};
+			};
+		};
+
+		mdpsys: clock-controller@1f000000 {
+			compatible = "mediatek,mt6789-mdpsys", "syscon";
+			reg = <0 0x1f000000 0 0x1000>;
 			#clock-cells = <1>;
 		};
 	};
