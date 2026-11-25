@@ -12,7 +12,7 @@ maintainers:
 description: |
   The Novatek NT36523 is a generic DSI Panel IC used to drive dsi
   panels. Support video mode panels from China Star Optoelectronics
-  Technology (CSOT) and BOE Technology.
+  Technology (CSOT), BOE Technology and Sharp.
 
 properties:
   compatible:
@@ -26,6 +26,10 @@ properties:
           - enum:
               - lenovo,j606f-boe-nt36523w
           - const: novatek,nt36523w
+      - items:
+          - enum:
+              - daylight,dc-1-sharp-nt36523n
+          - const: novatek,nt36523n
 
   reg:
     maxItems: 1
@@ -36,6 +40,12 @@ properties:
 
   vddio-supply:
     description: regulator that supplies the I/O voltage
+
+  avdd-supply:
+    description: positive analog supply (AVDD)
+
+  avee-supply:
+    description: negative analog supply (AVEE)
 
 required:
   - compatible
@@ -50,6 +60,7 @@ allOf:
         compatible:
           contains:
             enum:
+              - novatek,nt36523n
               - novatek,nt36523w
     then:
       properties:
@@ -62,6 +73,19 @@ allOf:
         ports:
           required:
             - port@1
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: novatek,nt36523n
+    then:
+      required:
+        - avdd-supply
+        - avee-supply
+    else:
+      properties:
+        avdd-supply: false
+        avee-supply: false
 
 unevaluatedProperties: false
 
