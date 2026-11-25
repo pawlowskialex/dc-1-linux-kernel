@@ -24,6 +24,7 @@
 		i2c2 = &i2c2;
 		i2c5 = &i2c5;
 		i2c6 = &i2c6;
+		i2c7 = &i2c7;
 		i2c8 = &i2c8;
 		i2c9 = &i2c9;
 		rtc0 = &mt6358_rtc;
@@ -488,6 +489,18 @@
 	};
 };
 
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pins>;
+	clock-frequency = <50000>;
+	status = "okay";
+
+	fuel-gauge@55 {
+		compatible = "ti,bq78z100";
+		reg = <0x55>;
+	};
+};
+
 &i2c8 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c8_pins>;
@@ -774,6 +787,15 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO142__FUNC_SCL6>,
 				 <PINMUX_GPIO143__FUNC_SDA6>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c7_pins: i2c7-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO144__FUNC_SCL7>,
+				 <PINMUX_GPIO145__FUNC_SDA7>;
 			bias-pull-up;
 			input-enable;
 		};
@@ -1097,11 +1119,16 @@
 				regulator-enable-ramp-delay = <270>;
 			};
 
+			/*
+			 * The battery fuel gauge on I2C7 does not respond unless
+			 * VCN33 is on; the stock firmware keeps it on at 3.3 V.
+			 */
 			mt6366_vcn33_reg: vcn33 {
 				regulator-name = "vcn33";
 				regulator-min-microvolt = <3300000>;
-				regulator-max-microvolt = <3500000>;
+				regulator-max-microvolt = <3300000>;
 				regulator-enable-ramp-delay = <270>;
+				regulator-always-on;
 			};
 
 			mt6366_vaud28_reg: vaud28 {
