@@ -38,6 +38,14 @@ properties:
 
   monitored-battery: true
 
+  mediatek,parallel-charger:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      A secondary charger that charges the battery in parallel, fed from
+      behind the MT6375's input current sense, so that the MT6375's input
+      current limit covers both. The MT6375 enables it on a strong power
+      source and gives it half of the battery's charge current.
+
 required:
   - compatible
   - interrupts
