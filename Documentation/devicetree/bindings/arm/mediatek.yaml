@@ -64,6 +64,11 @@ properties:
           - const: mediatek,mt6779
       - items:
           - enum:
+              - daylight,dc-1
+          - const: mediatek,mt8781
+          - const: mediatek,mt6789
+      - items:
+          - enum:
               - mediatek,mt6795-evb
               - sony,xperia-m5
           - const: mediatek,mt6795
