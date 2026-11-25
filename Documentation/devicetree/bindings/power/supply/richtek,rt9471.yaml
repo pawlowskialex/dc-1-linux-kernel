@@ -29,6 +29,14 @@ properties:
     description: GPIO used to turn on and off charging.
     maxItems: 1
 
+  richtek,secondary-charger:
+    type: boolean
+    description:
+      The charger is wired in parallel with a primary charger, which enables
+      it when needed and does the USB port detection (BC1.2). Charging must
+      then be held off by the charge enable pin, as the chip enables its
+      input again when VBUS appears.
+
   wakeup-source: true
 
   interrupts:
@@ -44,6 +52,9 @@ required:
   - reg
   - wakeup-source
   - interrupts
+
+dependencies:
+  richtek,secondary-charger: [ charge-enable-gpios ]
 
 additionalProperties: false
 
