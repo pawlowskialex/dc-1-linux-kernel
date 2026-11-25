@@ -354,34 +354,42 @@
 };
 
 &cpu0 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu1 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu2 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu3 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu4 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu5 {
+	cpu-idle-states = <&cpu_off_l &cluster_off_l &s2idle>;
 	cpu-supply = <&mt6366_vproc11_reg>;
 };
 
 &cpu6 {
+	cpu-idle-states = <&cpu_off_b &cluster_off_b &s2idle>;
 	cpu-supply = <&mt6366_vproc12_reg>;
 };
 
 &cpu7 {
+	cpu-idle-states = <&cpu_off_b &cluster_off_b &s2idle>;
 	cpu-supply = <&mt6366_vproc12_reg>;
 };
 
@@ -629,6 +637,17 @@
 		vddl-supply = <&reg_wacom_1v8>;
 		touchscreen-inverted-x;
 		touchscreen-inverted-y;
+	};
+};
+
+&idle_states {
+	s2idle: cluster-s2idle {
+		compatible = "arm,idle-state";
+		arm,psci-suspend-param = <0x01011f01>;
+		local-timer-stop;
+		entry-latency-us = <10000>;
+		exit-latency-us = <10000>;
+		min-residency-us = <0xffffffff>;
 	};
 };
 
