@@ -7,6 +7,7 @@
 #include <dt-bindings/clock/mediatek,mt6789-clk.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/memory/mediatek,mt6789-memory-port.h>
 #include <dt-bindings/power/mediatek,mt6789-power.h>
 #include <dt-bindings/reset/mediatek,mt6789-resets.h>
 
@@ -906,6 +907,35 @@
 			#clock-cells = <1>;
 		};
 
+		smi_common: smi@14002000 {
+			compatible = "mediatek,mt6789-smi-common";
+			reg = <0 0x14002000 0 0x1000>;
+			clocks = <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_COMMON>,
+				 <&mmsys CLK_MM_SMI_GALS>, <&mmsys CLK_MM_SMI_GALS>;
+			clock-names = "apb", "smi", "gals0", "gals1";
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+		};
+
+		larb0: smi@14003000 {
+			compatible = "mediatek,mt6789-smi-larb";
+			reg = <0 0x14003000 0 0x1000>;
+			clocks = <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_COMMON>;
+			clock-names = "apb", "smi";
+			mediatek,larb-id = <0>;
+			mediatek,smi = <&smi_common>;
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+		};
+
+		larb1: smi@14004000 {
+			compatible = "mediatek,mt6789-smi-larb";
+			reg = <0 0x14004000 0 0x1000>;
+			clocks = <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_COMMON>;
+			clock-names = "apb", "smi";
+			mediatek,larb-id = <1>;
+			mediatek,smi = <&smi_common>;
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+		};
+
 		dsi0: dsi@14013000 {
 			compatible = "mediatek,mt6789-dsi";
 			reg = <0 0x14013000 0 0x1000>;
@@ -935,6 +965,17 @@
 					dsi0_out: endpoint { };
 				};
 			};
+		};
+
+		iommu_mm: iommu@14016000 {
+			compatible = "mediatek,mt6789-iommu-mm";
+			reg = <0 0x14016000 0 0x1000>;
+			interrupts = <GIC_SPI 303 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&mmsys CLK_MM_SMI_IOMMU>;
+			clock-names = "bclk";
+			mediatek,larbs = <&larb0>, <&larb1>;
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+			#iommu-cells = <1>;
 		};
 
 		mdpsys: clock-controller@1f000000 {
