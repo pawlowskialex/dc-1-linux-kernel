@@ -178,5 +178,6 @@ int vdec_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 int vdec_h264_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 int vdec_vp8_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 int vdec_vp9_hw_try_ctrl(struct v4l2_ctrl *ctrl);
+int vdec_hevc_hw_try_ctrl(struct v4l2_ctrl *ctrl);
 
 #endif
