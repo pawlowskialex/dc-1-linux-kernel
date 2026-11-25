@@ -33,6 +33,7 @@ properties:
           - const: mediatek,mt2701-mmc
       - items:
           - enum:
+              - mediatek,mt6789-mmc
               - mediatek,mt6893-mmc
               - mediatek,mt8186-mmc
               - mediatek,mt8188-mmc
@@ -215,7 +216,9 @@ allOf:
       properties:
         compatible:
           contains:
-            const: mediatek,mt2712-mmc
+            enum:
+              - mediatek,mt2712-mmc
+              - mediatek,mt6789-mmc
     then:
       properties:
         clocks:
@@ -224,7 +227,8 @@ allOf:
             - description: source clock
             - description: HCLK which used for host
             - description: independent source clock gate
-            - description: bus clock used for internal register access (required for MSDC0/3).
+            - description: bus clock used for internal register access
+                (required for MSDC0/3 of MT2712 and MSDC0 of MT6789).
         clock-names:
           minItems: 3
           items:
