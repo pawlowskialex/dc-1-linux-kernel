@@ -417,6 +417,8 @@ patternProperties:
     description: DataImage, Inc.
   "^davicom,.*":
     description: DAVICOM Semiconductor, Inc.
+  "^daylight,.*":
+    description: Daylight Computer Co.
   "^dcltek,.*":
     description: DCL Technologies Inc.
   "^deepcomputing,.*":
