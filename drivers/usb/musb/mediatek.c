@@ -131,7 +131,19 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
 
 static int musb_usb_role_sx_set(struct usb_role_switch *sw, enum usb_role role)
 {
-	return mtk_otg_switch_set(usb_role_switch_get_drvdata(sw), role);
+	struct mtk_glue *glue = usb_role_switch_get_drvdata(sw);
+	struct device *dev = glue->musb->controller;
+	int ret;
+
+	/* The switch accesses the controller, which may be suspended */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return ret;
+
+	ret = mtk_otg_switch_set(glue, role);
+	pm_runtime_put_autosuspend(dev);
+
+	return ret;
 }
 
 static enum usb_role musb_usb_role_sx_get(struct usb_role_switch *sw)
@@ -480,9 +492,7 @@ static int mtk_musb_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, glue);
 	pm_runtime_enable(dev);
-	pm_runtime_get_sync(dev);
-
-	ret = clk_bulk_prepare_enable(MTK_MUSB_CLKS_NUM, glue->clks);
+	ret = pm_runtime_resume_and_get(dev);
 	if (ret)
 		goto err_enable_clk;
 
@@ -502,12 +512,14 @@ static int mtk_musb_probe(struct platform_device *pdev)
 		goto err_device_register;
 	}
 
+	/* The controller keeps the glue resumed while it is active */
+	pm_runtime_put(dev);
+
 	return 0;
 
 err_device_register:
-	clk_bulk_disable_unprepare(MTK_MUSB_CLKS_NUM, glue->clks);
-err_enable_clk:
 	pm_runtime_put_sync(dev);
+err_enable_clk:
 	pm_runtime_disable(dev);
 err_unregister_usb_phy:
 	usb_phy_generic_unregister(glue->usb_phy);
@@ -521,10 +533,30 @@ static void mtk_musb_remove(struct platform_device *pdev)
 
 	platform_device_unregister(glue->musb_pdev);
 	usb_phy_generic_unregister(usb_phy);
-	clk_bulk_disable_unprepare(MTK_MUSB_CLKS_NUM, glue->clks);
-	pm_runtime_put_sync(&pdev->dev);
 	pm_runtime_disable(&pdev->dev);
+	if (!pm_runtime_status_suspended(&pdev->dev))
+		clk_bulk_disable_unprepare(MTK_MUSB_CLKS_NUM, glue->clks);
+	pm_runtime_set_suspended(&pdev->dev);
 }
+
+static int mtk_musb_runtime_suspend(struct device *dev)
+{
+	struct mtk_glue *glue = dev_get_drvdata(dev);
+
+	clk_bulk_disable_unprepare(MTK_MUSB_CLKS_NUM, glue->clks);
+
+	return 0;
+}
+
+static int mtk_musb_runtime_resume(struct device *dev)
+{
+	struct mtk_glue *glue = dev_get_drvdata(dev);
+
+	return clk_bulk_prepare_enable(MTK_MUSB_CLKS_NUM, glue->clks);
+}
+
+static DEFINE_RUNTIME_DEV_PM_OPS(mtk_musb_pm_ops, mtk_musb_runtime_suspend,
+				 mtk_musb_runtime_resume, NULL);
 
 #ifdef CONFIG_OF
 static const struct of_device_id mtk_musb_match[] = {
@@ -540,6 +572,7 @@ static struct platform_driver mtk_musb_driver = {
 	.driver = {
 		   .name = "musb-mtk",
 		   .of_match_table = of_match_ptr(mtk_musb_match),
+		   .pm = pm_ptr(&mtk_musb_pm_ops),
 	},
 };
 
