@@ -561,6 +561,17 @@
 	clock-frequency = <50000>;
 	status = "okay";
 
+	secondary_charger: charger@53 {
+		compatible = "richtek,rt9471";
+		reg = <0x53>;
+		interrupts-extended = <&pio 8 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&rt9471_pins>;
+		charge-enable-gpios = <&pio 151 GPIO_ACTIVE_LOW>;
+		richtek,secondary-charger;
+		wakeup-source;
+	};
+
 	fuel-gauge@55 {
 		compatible = "ti,bq78z100";
 		reg = <0x55>;
@@ -915,6 +926,19 @@
 			pinmux = <PINMUX_GPIO9__FUNC_GPIO9>;
 			input-enable;
 			bias-disable;
+		};
+	};
+
+	rt9471_pins: rt9471-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO8__FUNC_GPIO8>;
+			bias-pull-up;
+			input-enable;
+		};
+
+		pins-ceb {
+			pinmux = <PINMUX_GPIO151__FUNC_GPIO151>;
+			output-high;
 		};
 	};
 
