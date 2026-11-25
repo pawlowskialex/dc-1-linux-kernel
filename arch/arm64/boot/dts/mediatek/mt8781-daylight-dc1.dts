@@ -38,8 +38,9 @@
 		energy-full-design-microwatt-hours = <30800000>;
 		voltage-min-design-microvolt = <3400000>;
 		constant-charge-voltage-max-microvolt = <4350000>;
-		constant-charge-current-max-microamp = <2000000>;
+		constant-charge-current-max-microamp = <4000000>;
 		operating-range-celsius = <0 50>;
+		alert-celsius = <15 45>;
 	};
 
 	chosen {
@@ -497,6 +498,7 @@
 					  "bc12_dn";
 			monitored-battery = <&battery>;
 			power-supplies = <&mt6375_tcpc>;
+			mediatek,parallel-charger = <&secondary_charger>;
 		};
 
 		mt6375_otg_vbus: usb-otg-vbus-regulator {
