@@ -15,10 +15,12 @@
  * struct mtk_stateless_control  - CID control type
  * @cfg: control configuration
  * @codec_type: codec type (V4L2 pixel format) for CID control type
+ * @fw_less_only: only for decoders the kernel programs itself
  */
 struct mtk_stateless_control {
 	struct v4l2_ctrl_config cfg;
 	int codec_type;
+	bool fw_less_only;
 };
 
 static const struct mtk_stateless_control mtk_stateless_controls[] = {
@@ -104,6 +106,14 @@ static const struct mtk_stateless_control mtk_stateless_controls[] = {
 			.id = V4L2_CID_STATELESS_VP9_FRAME,
 		},
 		.codec_type = V4L2_PIX_FMT_VP9_FRAME,
+	},
+	{
+		/* the firmware parses the compressed header itself */
+		.cfg = {
+			.id = V4L2_CID_STATELESS_VP9_COMPRESSED_HDR,
+		},
+		.codec_type = V4L2_PIX_FMT_VP9_FRAME,
+		.fw_less_only = true,
 	},
 	{
 		.cfg = {
@@ -666,6 +676,7 @@ static void mtk_vcodec_dec_fill_vp9_level(struct v4l2_ctrl_config *cfg,
 					  struct mtk_vcodec_dec_ctx *ctx)
 {
 	switch (ctx->dev->chip_name) {
+	case MTK_VDEC_MT6789:
 	case MTK_VDEC_MT8192:
 	case MTK_VDEC_MT8188:
 		cfg->max = V4L2_MPEG_VIDEO_VP9_LEVEL_5_1;
@@ -686,6 +697,7 @@ static void mtk_vcodec_dec_fill_vp9_profile(struct v4l2_ctrl_config *cfg,
 					    struct mtk_vcodec_dec_ctx *ctx)
 {
 	switch (ctx->dev->chip_name) {
+	case MTK_VDEC_MT6789:
 	case MTK_VDEC_MT8188:
 	case MTK_VDEC_MT8195:
 		cfg->max = V4L2_MPEG_VIDEO_VP9_PROFILE_2;
@@ -745,6 +757,10 @@ static int mtk_vcodec_dec_ctrls_setup(struct mtk_vcodec_dec_ctx *ctx)
 	for (i = 0; i < NUM_CTRLS; i++) {
 		struct v4l2_ctrl_config cfg = mtk_stateless_controls[i].cfg;
 		cfg.ops = &mtk_vcodec_dec_ctrl_ops;
+
+		if (mtk_stateless_controls[i].fw_less_only &&
+		    !ctx->dev->vdec_pdata->fw_less)
+			continue;
 
 		mtk_vcodec_dec_reset_controls(&cfg, ctx);
 		v4l2_ctrl_new_custom(&ctx->ctrl_hdl, &cfg, NULL);
@@ -964,7 +980,8 @@ const struct mtk_vcodec_dec_pdata mtk_vdec_6789_pdata = {
 	.is_subdev_supported = false,
 	.hw_arch = MTK_VDEC_PURE_SINGLE_CORE,
 	.fw_less = true,
-	.capability = MTK_VDEC_IS_SUPPORT_10BIT | MTK_VDEC_FORMAT_VP8_FRAME,
+	.capability = MTK_VDEC_IS_SUPPORT_10BIT | MTK_VDEC_FORMAT_VP8_FRAME |
+		      MTK_VDEC_FORMAT_VP9_FRAME,
 };
 
 const struct mtk_vcodec_dec_pdata mtk_vdec_8183_pdata = {
