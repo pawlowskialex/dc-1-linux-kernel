@@ -22,6 +22,7 @@
 
 	aliases {
 		i2c0 = &i2c0;
+		i2c1 = &i2c1;
 		i2c2 = &i2c2;
 		i2c5 = &i2c5;
 		i2c6 = &i2c6;
@@ -438,6 +439,18 @@
 		reset-gpios = <&pio 40 GPIO_ACTIVE_LOW>;
 		touchscreen-inverted-x;
 		touchscreen-inverted-y;
+	};
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	light-sensor@49 {
+		compatible = "elan,mn29005";
+		reg = <0x49>;
 	};
 };
 
@@ -872,6 +885,15 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO130__FUNC_SCL0>,
 				 <PINMUX_GPIO131__FUNC_SDA0>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c1_pins: i2c1-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO132__FUNC_SCL1>,
+				 <PINMUX_GPIO133__FUNC_SDA1>;
 			bias-pull-up;
 			input-enable;
 		};
