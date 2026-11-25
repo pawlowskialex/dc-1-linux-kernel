@@ -1668,6 +1668,17 @@ static int musb_gadget_start(struct usb_gadget *g,
 		struct usb_gadget_driver *driver);
 static int musb_gadget_stop(struct usb_gadget *g);
 
+/*
+ * A dual-role controller running a host session must not be stopped or
+ * restarted as a peripheral when a gadget driver binds or unbinds; the
+ * role switch starts the peripheral side when it is needed.
+ */
+static bool musb_in_host_session(struct musb *musb)
+{
+	return is_host_active(musb) &&
+	       (musb_readb(musb->mregs, MUSB_DEVCTL) & MUSB_DEVCTL_SESSION);
+}
+
 static const struct usb_gadget_ops musb_gadget_operations = {
 	.get_frame		= musb_gadget_get_frame,
 	.wakeup			= musb_gadget_wakeup,
@@ -1841,6 +1852,17 @@ static int musb_gadget_start(struct usb_gadget *g,
 	musb->gadget_driver = driver;
 
 	spin_lock_irqsave(&musb->lock, flags);
+	if (musb_in_host_session(musb)) {
+		/* The transceiver may reset the OTG state; keep the host's */
+		enum usb_otg_state state = musb_get_state(musb);
+
+		if (musb->xceiv)
+			otg_set_peripheral(musb->xceiv->otg, &musb->g);
+		musb_set_state(musb, state);
+		spin_unlock_irqrestore(&musb->lock, flags);
+		goto out;
+	}
+
 	musb->is_active = 1;
 
 	if (musb->xceiv)
@@ -1860,6 +1882,7 @@ static int musb_gadget_start(struct usb_gadget *g,
 	if (musb->xceiv && musb->xceiv->last_event == USB_EVENT_ID)
 		musb_platform_set_vbus(musb, 1);
 
+out:
 	pm_runtime_put_autosuspend(musb->controller);
 
 	return 0;
@@ -1888,6 +1911,14 @@ static int musb_gadget_stop(struct usb_gadget *g)
 
 	spin_lock_irqsave(&musb->lock, flags);
 
+	if (musb_in_host_session(musb)) {
+		if (musb->xceiv)
+			otg_set_peripheral(musb->xceiv->otg, NULL);
+		musb->gadget_driver = NULL;
+		spin_unlock_irqrestore(&musb->lock, flags);
+		goto out;
+	}
+
 	musb_hnp_stop(musb);
 
 	(void) musb_gadget_vbus_draw(&musb->g, 0);
@@ -1912,6 +1943,7 @@ static int musb_gadget_stop(struct usb_gadget *g)
 	 */
 	usb_gadget_set_state(g, USB_STATE_NOTATTACHED);
 
+out:
 	/* Force check of devctl register for PM runtime */
 	pm_runtime_put_autosuspend(musb->controller);
 
