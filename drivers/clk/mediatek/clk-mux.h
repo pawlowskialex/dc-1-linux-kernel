@@ -231,7 +231,6 @@ struct mtk_mux_nb {
 	const struct clk_ops	*ops;
 
 	u8	bypass_index;	/* Which parent to temporarily use */
-	u8	original_index;	/* Set by notifier callback */
 };
 
 #define to_mtk_mux_nb(_nb)	container_of(_nb, struct mtk_mux_nb, nb)
