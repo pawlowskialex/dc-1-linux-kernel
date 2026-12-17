@@ -35,6 +35,13 @@ properties:
   interrupts:
     maxItems: 1
 
+  memory-region:
+    maxItems: 1
+    description:
+      Boot framebuffer the engine may still be scanning out when the OS
+      starts; with "iommu-addresses" it stays mapped until the driver takes
+      over.
+
   power-domains:
     description: A phandle and PM domain specifier as defined by bindings of
       the power controller specified by phandle. See
