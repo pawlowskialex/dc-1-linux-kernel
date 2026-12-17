@@ -1303,60 +1303,26 @@ static int lvts_ctrl_configure(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 	return lvts_irq_init(lvts_ctrl);
 }
 
-static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+/*
+ * Enable the measurement of every sensor that is associated with a thermal
+ * zone.
+ */
+static void lvts_ctrl_enable_sensors(struct lvts_ctrl *lvts_ctrl)
 {
-	struct lvts_sensor *lvts_sensors = lvts_ctrl->sensors;
-	struct thermal_zone_device *tz;
-	u32 sensor_map = 0;
-	int i;
 	/*
 	 * Bitmaps to enable each sensor on immediate and filtered modes, as
 	 * described in MSRCTL1 and MONCTL0 registers below, respectively.
 	 */
-	u32 sensor_imm_bitmap[] = { BIT(4), BIT(5), BIT(6), BIT(9) };
-	u32 sensor_filt_bitmap[] = { BIT(0), BIT(1), BIT(2), BIT(3) };
+	static const u32 sensor_imm_bitmap[] = { BIT(4), BIT(5), BIT(6), BIT(9) };
+	static const u32 sensor_filt_bitmap[] = { BIT(0), BIT(1), BIT(2), BIT(3) };
+	const u32 *sensor_bitmap = lvts_ctrl->mode == LVTS_MSR_IMMEDIATE_MODE ?
+				   sensor_imm_bitmap : sensor_filt_bitmap;
+	u32 sensor_map = 0;
+	int i;
 
-	u32 *sensor_bitmap = lvts_ctrl->mode == LVTS_MSR_IMMEDIATE_MODE ?
-			     sensor_imm_bitmap : sensor_filt_bitmap;
-
-	lvts_for_each_valid_sensor(i, lvts_ctrl) {
-
-		int dt_id = lvts_sensors[i].dt_id;
-
-		tz = devm_thermal_of_zone_register(dev, dt_id, &lvts_sensors[i],
-						   &lvts_ops);
-		if (IS_ERR(tz)) {
-			/*
-			 * This thermal zone is not described in the
-			 * device tree. It is not an error from the
-			 * thermal OF code POV, we just continue.
-			 */
-			if (PTR_ERR(tz) == -ENODEV)
-				continue;
-
-			return PTR_ERR(tz);
-		}
-
-		devm_thermal_add_hwmon_sysfs(dev, tz);
-
-		/*
-		 * The thermal zone pointer will be needed in the
-		 * interrupt handler, we store it in the sensor
-		 * structure. The thermal domain structure will be
-		 * passed to the interrupt handler private data as the
-		 * interrupt is shared for all the controller
-		 * belonging to the thermal domain.
-		 */
-		lvts_sensors[i].tz = tz;
-
-		/*
-		 * This sensor was correctly associated with a thermal
-		 * zone, let's set the corresponding bit in the sensor
-		 * map, so we can enable the temperature monitoring in
-		 * the hardware thermal controller.
-		 */
-		sensor_map |= sensor_bitmap[i];
-	}
+	lvts_for_each_valid_sensor(i, lvts_ctrl)
+		if (lvts_ctrl->sensors[i].tz)
+			sensor_map |= sensor_bitmap[i];
 
 	/*
 	 * The initialization of the thermal zones give us
@@ -1387,8 +1353,97 @@ static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 		 */
 		writel(sensor_map | BIT(9), LVTS_MONCTL0(lvts_ctrl->base));
 	}
+}
+
+static int lvts_ctrl_start(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+{
+	struct lvts_sensor *lvts_sensors = lvts_ctrl->sensors;
+	struct thermal_zone_device *tz;
+	int i;
+
+	lvts_for_each_valid_sensor(i, lvts_ctrl) {
+
+		int dt_id = lvts_sensors[i].dt_id;
+
+		tz = devm_thermal_of_zone_register(dev, dt_id, &lvts_sensors[i],
+						   &lvts_ops);
+		if (IS_ERR(tz)) {
+			/*
+			 * This thermal zone is not described in the
+			 * device tree. It is not an error from the
+			 * thermal OF code POV, we just continue.
+			 */
+			if (PTR_ERR(tz) == -ENODEV)
+				continue;
+
+			return PTR_ERR(tz);
+		}
+
+		devm_thermal_add_hwmon_sysfs(dev, tz);
+
+		/*
+		 * The thermal zone pointer will be needed in the
+		 * interrupt handler, we store it in the sensor
+		 * structure. The thermal domain structure will be
+		 * passed to the interrupt handler private data as the
+		 * interrupt is shared for all the controller
+		 * belonging to the thermal domain.
+		 */
+		lvts_sensors[i].tz = tz;
+	}
+
+	lvts_ctrl_enable_sensors(lvts_ctrl);
 
 	return 0;
+}
+
+/*
+ * Program a controller from scratch. Its registers don't survive a power
+ * down of the domain it sits in, which the SoC may do in system suspend.
+ *
+ * Initialization steps:
+ *
+ * - Enable the clock
+ * - Connect to the LVTS
+ * - Initialize the LVTS
+ * - Prepare the calibration data
+ * - Select monitored sensors
+ * [ Configure sampling ]
+ * [ Configure the interrupt ]
+ */
+static int lvts_ctrl_hw_init(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+{
+	int ret;
+
+	ret = lvts_ctrl_set_enable(lvts_ctrl, true);
+	if (ret) {
+		dev_dbg(dev, "Failed to enable LVTS clock");
+		return ret;
+	}
+
+	ret = lvts_ctrl_connect(dev, lvts_ctrl);
+	if (ret) {
+		dev_dbg(dev, "Failed to connect to LVTS controller");
+		return ret;
+	}
+
+	ret = lvts_ctrl_initialize(dev, lvts_ctrl);
+	if (ret) {
+		dev_dbg(dev, "Failed to initialize controller");
+		return ret;
+	}
+
+	ret = lvts_ctrl_calibrate(dev, lvts_ctrl);
+	if (ret) {
+		dev_dbg(dev, "Failed to calibrate controller");
+		return ret;
+	}
+
+	ret = lvts_ctrl_configure(dev, lvts_ctrl);
+	if (ret)
+		dev_dbg(dev, "Failed to configure controller");
+
+	return ret;
 }
 
 static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
@@ -1411,47 +1466,9 @@ static int lvts_domain_init(struct device *dev, struct lvts_domain *lvts_td,
 
 		lvts_ctrl = &lvts_td->lvts_ctrl[i];
 
-		/*
-		 * Initialization steps:
-		 *
-		 * - Enable the clock
-		 * - Connect to the LVTS
-		 * - Initialize the LVTS
-		 * - Prepare the calibration data
-		 * - Select monitored sensors
-		 * [ Configure sampling ]
-		 * [ Configure the interrupt ]
-		 * - Start measurement
-		 */
-		ret = lvts_ctrl_set_enable(lvts_ctrl, true);
-		if (ret) {
-			dev_dbg(dev, "Failed to enable LVTS clock");
+		ret = lvts_ctrl_hw_init(dev, lvts_ctrl);
+		if (ret)
 			return ret;
-		}
-
-		ret = lvts_ctrl_connect(dev, lvts_ctrl);
-		if (ret) {
-			dev_dbg(dev, "Failed to connect to LVTS controller");
-			return ret;
-		}
-
-		ret = lvts_ctrl_initialize(dev, lvts_ctrl);
-		if (ret) {
-			dev_dbg(dev, "Failed to initialize controller");
-			return ret;
-		}
-
-		ret = lvts_ctrl_calibrate(dev, lvts_ctrl);
-		if (ret) {
-			dev_dbg(dev, "Failed to calibrate controller");
-			return ret;
-		}
-
-		ret = lvts_ctrl_configure(dev, lvts_ctrl);
-		if (ret) {
-			dev_dbg(dev, "Failed to configure controller");
-			return ret;
-		}
 
 		ret = lvts_ctrl_start(dev, lvts_ctrl);
 		if (ret) {
