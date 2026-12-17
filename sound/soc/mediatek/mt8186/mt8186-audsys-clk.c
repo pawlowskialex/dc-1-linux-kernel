@@ -106,6 +106,26 @@ static void mt8186_audsys_clk_unregister(void *data)
 	}
 }
 
+static bool mt8186_audsys_clk_present(const struct mt8186_afe_soc_data *soc,
+				      int id)
+{
+	switch (id) {
+	case CLK_AUD_TDM:
+	case CLK_AUD_ETDM_IN1_BCLK:
+	case CLK_AUD_ETDM_OUT1_BCLK:
+		return soc->has_tdm;
+	case CLK_AUD_ADDA6_ADC:
+	case CLK_AUD_ADDA6_ADC_HIRES:
+	case CLK_AUD_3RD_DAC:
+	case CLK_AUD_3RD_DAC_PREDIS:
+	case CLK_AUD_3RD_DAC_TML:
+	case CLK_AUD_3RD_DAC_HIRES:
+		return soc->has_3rd_dac;
+	default:
+		return true;
+	}
+}
+
 int mt8186_audsys_clk_register(struct mtk_base_afe *afe)
 {
 	struct mt8186_afe_private *afe_priv = afe->platform_priv;
@@ -122,6 +142,9 @@ int mt8186_audsys_clk_register(struct mtk_base_afe *afe)
 	for (i = 0; i < ARRAY_SIZE(aud_clks); i++) {
 		const struct afe_gate *gate = &aud_clks[i];
 		const struct clk_parent_data parent = { .fw_name = gate->parent };
+
+		if (!mt8186_audsys_clk_present(afe_priv->soc, gate->id))
+			continue;
 
 		hw = clk_hw_register_gate_parent_data(afe->dev, gate->name,
 						      &parent, gate->flags,

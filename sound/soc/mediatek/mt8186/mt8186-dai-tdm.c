@@ -616,6 +616,9 @@ int mt8186_dai_tdm_register(struct mtk_base_afe *afe)
 	struct mtk_afe_tdm_priv *tdm_priv;
 	struct mtk_base_afe_dai *dai;
 
+	if (!afe_priv->soc->has_tdm)
+		return 0;
+
 	dai = devm_kzalloc_obj(afe->dev, *dai);
 	if (!dai)
 		return -ENOMEM;
