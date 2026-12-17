@@ -2409,6 +2409,7 @@ static bool mt8186_is_volatile_reg(struct device *dev, unsigned int reg)
 	case AUDIO_TOP_CON2:
 	case AUDIO_TOP_CON3:
 	case AFE_DAC_CON0:
+	case AFE_AGENT_ON:
 	case AFE_DL1_CUR_MSB:
 	case AFE_DL1_CUR:
 	case AFE_DL1_END:
@@ -3040,6 +3041,12 @@ err_pm_disable:
 	return ret;
 }
 
+static const struct mt8186_afe_soc_data mt6789_afe_soc_data = {
+	.memif_enable_reg = AFE_AGENT_ON,
+	.max_register = MT6789_AFE_MAX_REGISTER,
+	.adda_fifo_auto_rst_mask = BIT(28),
+};
+
 static const struct mt8186_afe_soc_data mt8186_afe_soc_data = {
 	.memif_enable_reg = AFE_DAC_CON0,
 	.max_register = AFE_MAX_REGISTER,
@@ -3050,6 +3057,7 @@ static const struct mt8186_afe_soc_data mt8186_afe_soc_data = {
 };
 
 static const struct of_device_id mt8186_afe_pcm_dt_match[] = {
+	{ .compatible = "mediatek,mt6789-sound", .data = &mt6789_afe_soc_data },
 	{ .compatible = "mediatek,mt8186-sound", .data = &mt8186_afe_soc_data },
 	{},
 };

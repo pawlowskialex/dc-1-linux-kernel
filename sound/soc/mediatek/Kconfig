@@ -217,7 +217,7 @@ config SND_SOC_MT8186
 	select SND_SOC_MT6358
 	select MFD_SYSCON if SND_SOC_MT6358
 	help
-	  This adds ASoC driver for Mediatek MT8186 boards
+	  This adds ASoC driver for Mediatek MT8186 and MT6789 boards
 	  that can be used with other codecs.
 	  Select Y if you have such device.
 	  If unsure select "N".
@@ -236,7 +236,7 @@ config SND_SOC_MT8186_MT6366
 	select SND_SOC_DMIC
 	select SND_SOC_HDMI_CODEC
 	help
-	  This adds the ASoC machine driver for Mediatek MT8186 boards
+	  This adds the ASoC machine driver for Mediatek MT8186 and MT6789 boards
 	  with the MT6366(MT6358) and other I2S audio codecs.
 	  Select Y if you have such device.
 	  If unsure select "N".
