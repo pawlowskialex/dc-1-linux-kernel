@@ -1004,10 +1004,19 @@ out:
  * SDIO pre_suspend.  We need to suspend all functions separately.
  * Therefore all registered functions must have drivers with suspend
  * and resume methods.  Failing that we simply remove the whole card.
+ *
+ * A card that can't be resumed after losing power is removed as well
+ * when the host doesn't keep it powered in suspend, and re-detected
+ * after resume, even when it is non-removable.
  */
 static int mmc_sdio_pre_suspend(struct mmc_host *host)
 {
+	bool power_loss = !(host->pm_caps & MMC_PM_KEEP_POWER) &&
+			  mmc_card_reprobe_after_power_loss(host->card);
 	int i;
+
+	if (power_loss)
+		goto remove;
 
 	for (i = 0; i < host->card->sdio_funcs; i++) {
 		struct sdio_func *func = host->card->sdio_func[i];
@@ -1023,10 +1032,15 @@ static int mmc_sdio_pre_suspend(struct mmc_host *host)
 
 remove:
 	if (!mmc_card_is_removable(host)) {
-		dev_warn(mmc_dev(host),
-			 "missing suspend/resume ops for non-removable SDIO card\n");
-		/* Don't remove a non-removable card - we can't re-detect it. */
-		return 0;
+		if (!power_loss) {
+			dev_warn(mmc_dev(host),
+				 "missing suspend/resume ops for non-removable SDIO card\n");
+			/* Don't remove a non-removable card - we can't re-detect it. */
+			return 0;
+		}
+
+		/* Let the rescan after resume detect it again. */
+		host->rescan_entered = 0;
 	}
 
 	/* Remove the SDIO card and let it be re-detected later on. */
