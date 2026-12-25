@@ -407,6 +407,10 @@ EXPORT_SYMBOL_GPL(mtk_clk_unregister_muxes);
  * PLL clock is to be changed. The idea is to switch the parent to a
  * stable clock, such as the main oscillator, while the PLL frequency
  * stabilizes.
+ *
+ * The same rate change may also move the mux to another parent, e.g. from
+ * the one the bootloader left to the PLL. So once it is done, switch to the
+ * parent the clock framework now has on record, not to the one found before.
  */
 static int mtk_clk_mux_notifier_cb(struct notifier_block *nb,
 				   unsigned long event, void *_data)
@@ -414,16 +418,19 @@ static int mtk_clk_mux_notifier_cb(struct notifier_block *nb,
 	struct clk_notifier_data *data = _data;
 	struct clk_hw *hw = __clk_get_hw(data->clk);
 	struct mtk_mux_nb *mux_nb = to_mtk_mux_nb(nb);
-	int ret = 0;
+	int index, ret = 0;
 
 	switch (event) {
 	case PRE_RATE_CHANGE:
-		mux_nb->original_index = mux_nb->ops->get_parent(hw);
 		ret = mux_nb->ops->set_parent(hw, mux_nb->bypass_index);
 		break;
 	case POST_RATE_CHANGE:
 	case ABORT_RATE_CHANGE:
-		ret = mux_nb->ops->set_parent(hw, mux_nb->original_index);
+		index = clk_hw_get_parent_index(hw);
+		if (index < 0)
+			ret = index;
+		else
+			ret = mux_nb->ops->set_parent(hw, index);
 		break;
 	}
 
