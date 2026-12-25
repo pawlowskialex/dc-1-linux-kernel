@@ -5,6 +5,7 @@
 
 #include <linux/clk.h>
 #include <linux/dma-mapping.h>
+#include <linux/hrtimer.h>
 #include <linux/mailbox_controller.h>
 #include <linux/of.h>
 #include <linux/pm_runtime.h>
@@ -34,6 +35,8 @@
  * @mmsys_dev: pointer to the mmsys device for configuration registers
  * @mutex: handle to one of the ten disp_mutex streams
  * @ddp_comp_nr: number of components in ddp_comp
+ * @vrr: the refresh rate is variable: the driver starts every frame
+ * @vrr_timer: starts a frame when the output has waited for its longest time
  * @ddp_comp: array of pointers the mtk_ddp_comp structures used by this crtc
  *
  * TODO: Needs update: this header is missing a bunch of member descriptions.
@@ -71,6 +74,10 @@ struct mtk_crtc {
 	bool				config_updating;
 	/* lock for config_updating to cmd buffer */
 	spinlock_t			config_lock;
+
+	/* written with config_lock held */
+	bool				vrr;
+	struct hrtimer			vrr_timer;
 
 	struct mtk_ddp_comp		*ddp_comp[];
 };
@@ -558,6 +565,172 @@ static void mtk_crtc_ddp_config(struct drm_crtc *crtc,
 	}
 }
 
+/*
+ * Variable refresh rate
+ *
+ * The output waits in its vertical front porch until the driver starts the
+ * next frame. The driver does that when there is something new to show. If
+ * that comes up while the pipeline is idle, the new configuration is written
+ * and the frame started right away. If it comes up while the pipeline is
+ * busy with a frame, both are done when that frame is done, as with a fixed
+ * refresh rate. Without anything new, a timer starts the frame once more
+ * when the output has waited for its longest time, which is the frame time
+ * of the lowest refresh rate.
+ *
+ * A vblank event marks the start of a frame here.
+ */
+static struct mtk_ddp_comp *mtk_crtc_output_comp(struct mtk_crtc *mtk_crtc)
+{
+	return mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+}
+
+static bool mtk_crtc_update_pending(struct mtk_crtc *mtk_crtc)
+{
+	struct mtk_crtc_state *state = to_mtk_crtc_state(mtk_crtc->base.state);
+
+	return state->pending_config || mtk_crtc->pending_planes ||
+	       mtk_crtc->pending_async_planes || mtk_crtc->pending_needs_vblank;
+}
+
+/* Called with config_lock held; @updated: the frame has the queued update */
+static void mtk_crtc_vrr_start_frame(struct mtk_crtc *mtk_crtc, bool updated)
+{
+	u64 ns = mtk_ddp_comp_vrr_start_frame(mtk_crtc_output_comp(mtk_crtc));
+
+	if (ns)
+		hrtimer_start(&mtk_crtc->vrr_timer, ns_to_ktime(ns),
+			      HRTIMER_MODE_REL);
+
+	/* A repeated frame is not what a queued update waits for */
+	if (!updated && mtk_crtc_update_pending(mtk_crtc))
+		return;
+
+	drm_crtc_handle_vblank(&mtk_crtc->base);
+
+	if (mtk_crtc->pending_needs_vblank) {
+		mtk_crtc_finish_page_flip(mtk_crtc);
+		mtk_crtc->pending_needs_vblank = false;
+	}
+}
+
+/*
+ * An update was queued or a frame is done: show a queued update if the
+ * pipeline is idle. Called with config_lock held.
+ */
+static void mtk_crtc_vrr_update(struct mtk_crtc *mtk_crtc)
+{
+	if (!mtk_crtc_update_pending(mtk_crtc))
+		return;
+
+	/* Still busy with a frame: its frame done interrupt comes here */
+	if (!mtk_ddp_comp_frame_idle(mtk_crtc->ddp_comp[0]))
+		return;
+
+	switch (mtk_ddp_comp_vrr_state(mtk_crtc_output_comp(mtk_crtc))) {
+	case MTK_VRR_FRAME_HELD:
+		mtk_crtc_ddp_config(&mtk_crtc->base, NULL);
+		mtk_crtc_vrr_start_frame(mtk_crtc, true);
+		break;
+	case MTK_VRR_FRAME_DUE:
+		/* Send the old frame once more; the update follows it */
+		mtk_crtc_vrr_start_frame(mtk_crtc, false);
+		break;
+	default:
+		/* The update follows the frame that is about to start */
+		break;
+	}
+}
+
+/* Frame done interrupt; returns false if the refresh rate is fixed */
+static bool mtk_crtc_vrr_frame_done(struct mtk_crtc *mtk_crtc)
+{
+	unsigned long flags;
+
+	if (!READ_ONCE(mtk_crtc->vrr))
+		return false;
+
+	spin_lock_irqsave(&mtk_crtc->config_lock, flags);
+	if (!mtk_crtc->vrr) {
+		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+		return false;
+	}
+
+	if (!mtk_crtc->config_updating)
+		mtk_crtc_vrr_update(mtk_crtc);
+	spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+
+	return true;
+}
+
+static enum hrtimer_restart mtk_crtc_vrr_timer(struct hrtimer *timer)
+{
+	struct mtk_crtc *mtk_crtc = container_of(timer, struct mtk_crtc,
+						 vrr_timer);
+	unsigned long flags;
+
+	spin_lock_irqsave(&mtk_crtc->config_lock, flags);
+	/* Not if a frame was started while this waited for the lock */
+	if (mtk_crtc->vrr && !hrtimer_is_queued(timer))
+		mtk_crtc_vrr_start_frame(mtk_crtc, false);
+	spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+
+	return HRTIMER_NORESTART;
+}
+
+static void mtk_crtc_vrr_set(struct mtk_crtc *mtk_crtc, bool enable)
+{
+	struct mtk_ddp_comp *comp = mtk_crtc_output_comp(mtk_crtc);
+	struct drm_crtc *crtc = &mtk_crtc->base;
+	unsigned long flags;
+
+	if (enable == mtk_crtc->vrr)
+		return;
+
+	if (enable) {
+		struct mtk_drm_private *priv = crtc->dev->dev_private;
+
+		/*
+		 * Frames are started from the CPU, which writes the pipeline
+		 * while it is idle: not with shadow registers or a command
+		 * queue doing the writes.
+		 */
+		if (priv->data->shadow_register)
+			return;
+#if IS_REACHABLE(CONFIG_MTK_CMDQ)
+		if (mtk_crtc->cmdq_client.chan)
+			return;
+#endif
+
+		/* The first component has to tell when the pipeline is idle */
+		comp = mtk_crtc->ddp_comp[0];
+		if (!comp->funcs || !comp->funcs->frame_idle)
+			return;
+		comp = mtk_crtc_output_comp(mtk_crtc);
+
+		/* Updates queued while a frame is sent need its interrupt */
+		if (drm_crtc_vblank_get(crtc))
+			return;
+
+		spin_lock_irqsave(&mtk_crtc->config_lock, flags);
+		enable = mtk_ddp_comp_vrr_enable(comp);
+		WRITE_ONCE(mtk_crtc->vrr, enable);
+		if (enable)
+			mtk_crtc_vrr_start_frame(mtk_crtc, false);
+		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+
+		if (!enable)
+			drm_crtc_vblank_put(crtc);
+	} else {
+		spin_lock_irqsave(&mtk_crtc->config_lock, flags);
+		WRITE_ONCE(mtk_crtc->vrr, false);
+		mtk_ddp_comp_vrr_disable(comp);
+		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+
+		hrtimer_cancel(&mtk_crtc->vrr_timer);
+		drm_crtc_vblank_put(crtc);
+	}
+}
+
 static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 {
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
@@ -638,6 +811,8 @@ static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 #endif
 	spin_lock_irqsave(&mtk_crtc->config_lock, flags);
 	mtk_crtc->config_updating = false;
+	if (mtk_crtc->vrr)
+		mtk_crtc_vrr_update(mtk_crtc);
 	spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
@@ -663,6 +838,9 @@ static void mtk_crtc_ddp_irq(void *data)
 	 * between, and mtk_crtc_ddp_config() would dereference the NULL state.
 	 */
 	if (!crtc->state)
+		return;
+
+	if (mtk_crtc_vrr_frame_done(mtk_crtc))
 		return;
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
@@ -823,6 +1001,8 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
 	if (!mtk_crtc->enabled)
 		return;
 
+	mtk_crtc_vrr_set(mtk_crtc, false);
+
 	/* Set all pending plane state to disabled */
 	for (i = 0; i < mtk_crtc->layer_nr; i++) {
 		struct drm_plane *plane = &mtk_crtc->planes[i];
@@ -899,6 +1079,7 @@ static void mtk_crtc_atomic_flush(struct drm_crtc *crtc,
 			mtk_ddp_gamma_set(mtk_crtc->ddp_comp[i], crtc->state);
 			mtk_ddp_ctm_set(mtk_crtc->ddp_comp[i], crtc->state);
 		}
+	mtk_crtc_vrr_set(mtk_crtc, crtc->state->vrr_enabled);
 	mtk_crtc_update_config(mtk_crtc, !!mtk_crtc->event);
 }
 
@@ -1146,6 +1327,8 @@ int mtk_crtc_create(struct drm_device *drm_dev, const unsigned int *path,
 	drm_crtc_enable_color_mgmt(&mtk_crtc->base, 0, has_ctm, gamma_lut_size);
 	mutex_init(&mtk_crtc->hw_lock);
 	spin_lock_init(&mtk_crtc->config_lock);
+	hrtimer_setup(&mtk_crtc->vrr_timer, mtk_crtc_vrr_timer, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
 	i = priv->mbox_index++;
