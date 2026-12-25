@@ -182,8 +182,20 @@
 			no-map;
 		};
 
+		/*
+		 * LK's two scanout buffers, identity-mapped for the overlay
+		 * engines; they stay inside the 0-0xff7fffff display IOVA window.
+		 */
 		fb_mem: framebuffer@fe8c1000 {
-			reg = <0x0 0xfe8c1000 0x0 0x173e000>;
+			reg = <0x0 0xfe8c1000 0x0 0xed8000>;
+			iommu-addresses = <&ovl0 0x0 0xfe8c1000 0x0 0xed8000>,
+					  <&ovl_2l0 0x0 0xfe8c1000 0x0 0xed8000>;
+			no-map;
+		};
+
+		/* The rest of LK's framebuffer area */
+		framebuffer@ff799000 {
+			reg = <0x0 0xff799000 0x0 0x866000>;
 			no-map;
 		};
 
@@ -462,6 +474,14 @@
 	vmmc-supply = <&reg_wlan_3v3>;
 	vqmmc-supply = <&mt6366_vmc_reg>;
 	status = "okay";
+};
+
+&ovl0 {
+	memory-region = <&fb_mem>;
+};
+
+&ovl_2l0 {
+	memory-region = <&fb_mem>;
 };
 
 &pio {
