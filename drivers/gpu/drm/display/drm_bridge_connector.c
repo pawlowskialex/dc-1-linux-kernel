@@ -358,7 +358,7 @@ no_edid:
 	return 0;
 }
 
-static int drm_bridge_connector_get_modes(struct drm_connector *connector)
+static int drm_bridge_connector_bridge_get_modes(struct drm_connector *connector)
 {
 	struct drm_bridge_connector *bridge_connector =
 		to_drm_bridge_connector(connector);
@@ -394,6 +394,27 @@ static int drm_bridge_connector_get_modes(struct drm_connector *connector)
 	 * default modes.
 	 */
 	return 0;
+}
+
+static int drm_bridge_connector_get_modes(struct drm_connector *connector)
+{
+	const struct drm_monitor_range_info *range =
+		&connector->display_info.monitor_range;
+	int n;
+
+	n = drm_bridge_connector_bridge_get_modes(connector);
+
+	/*
+	 * A sink that reports a range of refresh rates, in its EDID or (a
+	 * panel) from its get_modes(), can be driven at a variable refresh
+	 * rate. This only shows if a driver offers that on the connector and
+	 * has attached the "vrr_capable" property.
+	 */
+	drm_connector_set_vrr_capable_property(connector,
+					       range->min_vfreq &&
+					       range->min_vfreq < range->max_vfreq);
+
+	return n;
 }
 
 static enum drm_mode_status
