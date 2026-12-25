@@ -62,12 +62,13 @@ static irqreturn_t mtk_vcodec_dec_irq_handler(int irq, void *priv)
 	ctx = mtk_vcodec_get_curr_ctx(dev, MTK_VDEC_CORE);
 
 	if (!mtk_vcodec_is_hw_active(dev)) {
-		mtk_v4l2_vdec_err(ctx, "DEC ISR, VDEC active is not 0x0");
+		mtk_v4l2_err(dev->plat_dev, "DEC ISR, VDEC active is not 0x0");
 		return IRQ_HANDLED;
 	}
 
 	dec_done_status = readl(vdec_misc_addr);
-	ctx->irq_status = dec_done_status;
+	if (ctx)
+		ctx->irq_status = dec_done_status;
 	if ((dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS) !=
 		MTK_VDEC_IRQ_STATUS_DEC_SUCCESS)
 		return IRQ_HANDLED;
@@ -77,6 +78,13 @@ static irqreturn_t mtk_vcodec_dec_irq_handler(int irq, void *priv)
 		dev->reg_base[VDEC_MISC] + VDEC_IRQ_CFG_REG);
 	writel((readl(vdec_misc_addr) & ~VDEC_IRQ_CLR),
 		dev->reg_base[VDEC_MISC] + VDEC_IRQ_CFG_REG);
+
+	/*
+	 * The interrupt is enabled before the context is set and disabled
+	 * after it is cleared: one in between has no one to wake.
+	 */
+	if (!ctx)
+		return IRQ_HANDLED;
 
 	wake_up_dec_ctx(ctx, MTK_INST_IRQ_RECEIVED, 0);
 
