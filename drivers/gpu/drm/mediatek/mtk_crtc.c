@@ -44,6 +44,7 @@
 struct mtk_crtc {
 	struct drm_crtc			base;
 	bool				enabled;
+	bool				monochrome;
 
 	bool				pending_needs_vblank;
 	struct drm_pending_vblank_event	*event;
@@ -360,6 +361,7 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 	width = crtc->state->adjusted_mode.hdisplay;
 	height = crtc->state->adjusted_mode.vdisplay;
 	vrefresh = drm_mode_vrefresh(&crtc->state->adjusted_mode);
+	mtk_crtc->monochrome = false;
 
 	drm_for_each_encoder(encoder, crtc->dev) {
 		if (encoder->crtc != crtc)
@@ -372,6 +374,8 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 			if (connector->display_info.bpc != 0 &&
 			    bpc > connector->display_info.bpc)
 				bpc = connector->display_info.bpc;
+			if (connector->display_info.monochrome)
+				mtk_crtc->monochrome = true;
 		}
 		drm_connector_list_iter_end(&conn_iter);
 	}
@@ -415,6 +419,8 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 			mtk_ddp_comp_bgclr_in_on(comp);
 
 		mtk_ddp_comp_config(comp, width, height, vrefresh, bpc, NULL);
+		if (mtk_crtc->monochrome)
+			mtk_ddp_ctm_set(comp, crtc->state, true);
 		mtk_ddp_comp_start(comp);
 	}
 
@@ -1067,7 +1073,8 @@ static void mtk_crtc_atomic_flush(struct drm_crtc *crtc,
 	if (crtc->state->color_mgmt_changed)
 		for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
 			mtk_ddp_gamma_set(mtk_crtc->ddp_comp[i], crtc->state);
-			mtk_ddp_ctm_set(mtk_crtc->ddp_comp[i], crtc->state);
+			mtk_ddp_ctm_set(mtk_crtc->ddp_comp[i], crtc->state,
+					mtk_crtc->monochrome);
 		}
 	mtk_crtc_vrr_set(mtk_crtc, crtc->state->vrr_enabled);
 	mtk_crtc_update_config(mtk_crtc, !!mtk_crtc->event);
