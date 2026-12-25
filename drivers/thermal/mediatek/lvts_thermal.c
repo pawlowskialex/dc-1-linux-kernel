@@ -1052,17 +1052,34 @@ static void lvts_ctrl_monitor_enable(struct device *dev, struct lvts_ctrl *lvts_
  * each write in the configuration register must be separated by a
  * delay of 2 us.
  */
-static void lvts_write_config(struct lvts_ctrl *lvts_ctrl, const u32 *cmds, int nr_cmds)
-{
-	int i;
+/*
+ * LVTS_CONFIG : Configuration register
+ *
+ * Bits:
+ *
+ *   24 : Device access: set with a command, cleared by the controller once
+ *        the command has gone out to the sensing devices
+ */
+#define LVTS_CONFIG_ACCESS		BIT(24)
+#define LVTS_CONFIG_TIMEOUT_US		200
 
-	/*
-	 * Configuration register
-	 */
+static int lvts_write_config(struct lvts_ctrl *lvts_ctrl, const u32 *cmds, int nr_cmds)
+{
+	u32 value;
+	int i, ret;
+
 	for (i = 0; i < nr_cmds; i++) {
 		writel(cmds[i], LVTS_CONFIG(lvts_ctrl->base));
-		usleep_range(2, 4);
+
+		/* A command written before the last one went out is lost */
+		ret = readl_poll_timeout(LVTS_CONFIG(lvts_ctrl->base), value,
+					 !(value & LVTS_CONFIG_ACCESS), 2,
+					 LVTS_CONFIG_TIMEOUT_US);
+		if (ret)
+			return ret;
 	}
+
+	return 0;
 }
 
 static int lvts_irq_init(struct lvts_ctrl *lvts_ctrl)
@@ -1137,8 +1154,14 @@ static int lvts_ctrl_connect(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 {
 	const struct lvts_data *lvts_data = lvts_ctrl->lvts_data;
 	u32 id;
+	int ret;
 
-	lvts_write_config(lvts_ctrl, lvts_data->conn_cmd, lvts_data->num_conn_cmd);
+	ret = lvts_write_config(lvts_ctrl, lvts_data->conn_cmd,
+				lvts_data->num_conn_cmd);
+	if (ret) {
+		dev_err(dev, "Timeout connecting to the sensing devices\n");
+		return ret;
+	}
 
 	/*
 	 * LVTS_ID : Get ID and status of the thermal controller
@@ -1149,8 +1172,10 @@ static int lvts_ctrl_connect(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 	 *   7	: thermal controller connection is valid
 	 */
 	id = readl(LVTS_ID(lvts_ctrl->base));
-	if (!(id & BIT(7)))
+	if (!(id & BIT(7))) {
+		dev_err(dev, "No connection to the sensing devices (ID %#x)\n", id);
 		return -EIO;
+	}
 
 	return 0;
 }
@@ -1158,10 +1183,14 @@ static int lvts_ctrl_connect(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 static int lvts_ctrl_initialize(struct device *dev, struct lvts_ctrl *lvts_ctrl)
 {
 	const struct lvts_data *lvts_data = lvts_ctrl->lvts_data;
+	int ret;
 
-	lvts_write_config(lvts_ctrl, lvts_data->init_cmd, lvts_data->num_init_cmd);
+	ret = lvts_write_config(lvts_ctrl, lvts_data->init_cmd,
+				lvts_data->num_init_cmd);
+	if (ret)
+		dev_err(dev, "Timeout initializing the sensing devices\n");
 
-	return 0;
+	return ret;
 }
 
 static int lvts_ctrl_calibrate(struct device *dev, struct lvts_ctrl *lvts_ctrl)
