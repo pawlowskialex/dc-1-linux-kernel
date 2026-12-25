@@ -271,6 +271,10 @@ int mtk_soundcard_common_probe(struct platform_device *pdev)
 			return ret;
 	}
 
+	ret = snd_soc_of_parse_aux_devs(card, "aux-devs");
+	if (ret)
+		return ret;
+
 	soc_card_data = devm_kzalloc_obj(&pdev->dev, *soc_card_data);
 	if (!soc_card_data)
 		return -ENOMEM;
