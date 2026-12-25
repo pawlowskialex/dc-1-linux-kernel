@@ -282,6 +282,38 @@
 	};
 };
 
+&cpu0 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu1 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu2 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu3 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu4 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu5 {
+	cpu-supply = <&mt6366_vproc11_reg>;
+};
+
+&cpu6 {
+	cpu-supply = <&mt6366_vproc12_reg>;
+};
+
+&cpu7 {
+	cpu-supply = <&mt6366_vproc12_reg>;
+};
+
 &dsi0 {
 	status = "okay";
 
