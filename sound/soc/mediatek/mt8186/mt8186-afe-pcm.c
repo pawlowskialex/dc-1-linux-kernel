@@ -107,6 +107,7 @@ static int mt8186_fe_hw_params(struct snd_pcm_substream *substream,
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct mtk_base_afe *afe = snd_soc_dai_get_drvdata(dai);
+	struct mt8186_afe_private *afe_priv = afe->platform_priv;
 	int id = snd_soc_rtd_to_cpu(rtd, 0)->id;
 	unsigned int channels = params_channels(params);
 	unsigned int rate = params_rate(params);
@@ -117,7 +118,7 @@ static int mt8186_fe_hw_params(struct snd_pcm_substream *substream,
 		return ret;
 
 	/* channel merge configuration, enable control is in UL5_IN_MUX */
-	if (id == MT8186_MEMIF_VUL3) {
+	if (afe_priv->soc->has_tdm && id == MT8186_MEMIF_VUL3) {
 		int update_cnt = 8;
 		unsigned int val = 0;
 		unsigned int mask = 0;
@@ -533,7 +534,11 @@ static struct snd_soc_dai_driver mt8186_memif_dai_driver[] = {
 			.formats = MTK_PCM_FORMATS,
 		},
 		.ops = &mt8186_memif_dai_ops,
-	},
+	}
+};
+
+/* UL7 and UL8 use interconnect ports that only SoCs with TDM have */
+static struct snd_soc_dai_driver mt8186_memif_tdm_dai_driver[] = {
 	{
 		.name = "UL7",
 		.id = MT8186_MEMIF_VUL5,
@@ -557,7 +562,7 @@ static struct snd_soc_dai_driver mt8186_memif_dai_driver[] = {
 			.formats = MTK_PCM_FORMATS,
 		},
 		.ops = &mt8186_memif_dai_ops,
-	}
+	},
 };
 
 /* kcontrol */
@@ -1313,6 +1318,24 @@ static const struct snd_soc_dapm_widget mt8186_memif_widgets[] = {
 	SND_SOC_DAPM_MIXER("UL6_CH2", SND_SOC_NOPM, 0, 0,
 			   memif_ul6_ch2_mix, ARRAY_SIZE(memif_ul6_ch2_mix)),
 
+	SND_SOC_DAPM_MIXER("UL5_2CH", SND_SOC_NOPM, 0, 0, NULL, 0),
+
+	SND_SOC_DAPM_MUX("UL5_IN_MUX", SND_SOC_NOPM, 0, 0,
+			 &ul5_in_mux_control),
+
+	SND_SOC_DAPM_MIXER("DSP_DL1_VIRT", SND_SOC_NOPM, 0, 0, NULL, 0),
+	SND_SOC_DAPM_MIXER("DSP_DL2_VIRT", SND_SOC_NOPM, 0, 0, NULL, 0),
+
+	SND_SOC_DAPM_INPUT("UL1_VIRTUAL_INPUT"),
+	SND_SOC_DAPM_INPUT("UL2_VIRTUAL_INPUT"),
+	SND_SOC_DAPM_INPUT("UL3_VIRTUAL_INPUT"),
+	SND_SOC_DAPM_INPUT("UL4_VIRTUAL_INPUT"),
+	SND_SOC_DAPM_INPUT("UL5_VIRTUAL_INPUT"),
+	SND_SOC_DAPM_INPUT("UL6_VIRTUAL_INPUT"),
+};
+
+/* UL7, UL8 and the channel merger, on SoCs with the TDM interface */
+static const struct snd_soc_dapm_widget mt8186_memif_tdm_widgets[] = {
 	SND_SOC_DAPM_MIXER("UL7_CH1", SND_SOC_NOPM, 0, 0,
 			   memif_ul7_ch1_mix, ARRAY_SIZE(memif_ul7_ch1_mix)),
 	SND_SOC_DAPM_MIXER("UL7_CH2", SND_SOC_NOPM, 0, 0,
@@ -1322,8 +1345,6 @@ static const struct snd_soc_dapm_widget mt8186_memif_widgets[] = {
 			   memif_ul8_ch1_mix, ARRAY_SIZE(memif_ul8_ch1_mix)),
 	SND_SOC_DAPM_MIXER("UL8_CH2", SND_SOC_NOPM, 0, 0,
 			   memif_ul8_ch2_mix, ARRAY_SIZE(memif_ul8_ch2_mix)),
-
-	SND_SOC_DAPM_MIXER("UL5_2CH", SND_SOC_NOPM, 0, 0, NULL, 0),
 
 	SND_SOC_DAPM_MIXER("HW_CM1", SND_SOC_NOPM, 0, 0, NULL, 0),
 
@@ -1356,19 +1377,6 @@ static const struct snd_soc_dapm_widget mt8186_memif_widgets[] = {
 			   hw_cm1_ch11_mix, ARRAY_SIZE(hw_cm1_ch11_mix)),
 	SND_SOC_DAPM_MIXER("HW_CM1_CH12", SND_SOC_NOPM, 0, 0,
 			   hw_cm1_ch12_mix, ARRAY_SIZE(hw_cm1_ch12_mix)),
-
-	SND_SOC_DAPM_MUX("UL5_IN_MUX", SND_SOC_NOPM, 0, 0,
-			 &ul5_in_mux_control),
-
-	SND_SOC_DAPM_MIXER("DSP_DL1_VIRT", SND_SOC_NOPM, 0, 0, NULL, 0),
-	SND_SOC_DAPM_MIXER("DSP_DL2_VIRT", SND_SOC_NOPM, 0, 0, NULL, 0),
-
-	SND_SOC_DAPM_INPUT("UL1_VIRTUAL_INPUT"),
-	SND_SOC_DAPM_INPUT("UL2_VIRTUAL_INPUT"),
-	SND_SOC_DAPM_INPUT("UL3_VIRTUAL_INPUT"),
-	SND_SOC_DAPM_INPUT("UL4_VIRTUAL_INPUT"),
-	SND_SOC_DAPM_INPUT("UL5_VIRTUAL_INPUT"),
-	SND_SOC_DAPM_INPUT("UL6_VIRTUAL_INPUT"),
 };
 
 static const struct snd_soc_dapm_route mt8186_memif_routes[] = {
@@ -1384,10 +1392,6 @@ static const struct snd_soc_dapm_route mt8186_memif_routes[] = {
 	{"UL1_CH3", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
 	{"UL1_CH4", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
 	{"UL1_CH4", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
-	{"UL1_CH1", "TDM_IN_CH1 Switch", "TDM IN"},
-	{"UL1_CH2", "TDM_IN_CH2 Switch", "TDM IN"},
-	{"UL1_CH3", "TDM_IN_CH3 Switch", "TDM IN"},
-	{"UL1_CH4", "TDM_IN_CH4 Switch", "TDM IN"},
 
 	{"UL2", NULL, "UL2_CH1"},
 	{"UL2", NULL, "UL2_CH2"},
@@ -1438,11 +1442,47 @@ static const struct snd_soc_dapm_route mt8186_memif_routes[] = {
 
 	{"UL5", NULL, "UL5_IN_MUX"},
 	{"UL5_IN_MUX", "UL5_IN_FROM_Normal", "UL5_2CH"},
-	{"UL5_IN_MUX", "UL5_IN_FROM_CM1", "HW_CM1"},
 	{"UL5_2CH", NULL, "UL5_CH1"},
 	{"UL5_2CH", NULL, "UL5_CH2"},
 	{"UL5_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
 	{"UL5_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
+
+	{"Hostless_UL5 UL", NULL, "UL5_VIRTUAL_INPUT"},
+
+	{"UL6", NULL, "UL6_CH1"},
+	{"UL6", NULL, "UL6_CH2"},
+
+	{"UL6_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
+	{"UL6_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
+	{"UL6_CH1", "DL1_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL1_CH2 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH1", "DL2_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL2_CH2 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH1", "DL12_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL12_CH2 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH1", "DL6_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL6_CH2 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH1", "DL3_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL3_CH2 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH1", "DL4_CH1 Switch", "Hostless_UL6 UL"},
+	{"UL6_CH2", "DL4_CH2 Switch", "Hostless_UL6 UL"},
+	{"Hostless_UL6 UL", NULL, "UL6_VIRTUAL_INPUT"},
+	{"UL6_CH1", "PCM_1_CAP_CH1 Switch", "PCM 1 Capture"},
+	{"UL6_CH2", "PCM_1_CAP_CH2 Switch", "PCM 1 Capture"},
+	{"UL6_CH1", "GAIN1_OUT_CH1 Switch", "HW Gain 1 Out"},
+	{"UL6_CH2", "GAIN1_OUT_CH2 Switch", "HW Gain 1 Out"},
+
+	{"HW_GAIN2_IN_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
+	{"HW_GAIN2_IN_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
+};
+
+static const struct snd_soc_dapm_route mt8186_memif_tdm_routes[] = {
+	{"UL1_CH1", "TDM_IN_CH1 Switch", "TDM IN"},
+	{"UL1_CH2", "TDM_IN_CH2 Switch", "TDM IN"},
+	{"UL1_CH3", "TDM_IN_CH3 Switch", "TDM IN"},
+	{"UL1_CH4", "TDM_IN_CH4 Switch", "TDM IN"},
+
+	{"UL5_IN_MUX", "UL5_IN_FROM_CM1", "HW_CM1"},
 	{"HW_CM1", NULL, "CM1_EN"},
 	{"HW_CM1", NULL, "HW_CM1_CH1"},
 	{"HW_CM1", NULL, "HW_CM1_CH2"},
@@ -1481,31 +1521,6 @@ static const struct snd_soc_dapm_route mt8186_memif_routes[] = {
 	{"HW_CM1_CH11", "DL12_CH3 Switch", "Hostless_UL5 UL"},
 	{"HW_CM1_CH12", "DL12_CH4 Switch", "Hostless_UL5 UL"},
 
-	{"Hostless_UL5 UL", NULL, "UL5_VIRTUAL_INPUT"},
-
-	{"UL6", NULL, "UL6_CH1"},
-	{"UL6", NULL, "UL6_CH2"},
-
-	{"UL6_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
-	{"UL6_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
-	{"UL6_CH1", "DL1_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL1_CH2 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH1", "DL2_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL2_CH2 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH1", "DL12_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL12_CH2 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH1", "DL6_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL6_CH2 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH1", "DL3_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL3_CH2 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH1", "DL4_CH1 Switch", "Hostless_UL6 UL"},
-	{"UL6_CH2", "DL4_CH2 Switch", "Hostless_UL6 UL"},
-	{"Hostless_UL6 UL", NULL, "UL6_VIRTUAL_INPUT"},
-	{"UL6_CH1", "PCM_1_CAP_CH1 Switch", "PCM 1 Capture"},
-	{"UL6_CH2", "PCM_1_CAP_CH2 Switch", "PCM 1 Capture"},
-	{"UL6_CH1", "GAIN1_OUT_CH1 Switch", "HW Gain 1 Out"},
-	{"UL6_CH2", "GAIN1_OUT_CH2 Switch", "HW Gain 1 Out"},
-
 	{"UL7", NULL, "UL7_CH1"},
 	{"UL7", NULL, "UL7_CH2"},
 	{"UL7_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
@@ -1519,9 +1534,6 @@ static const struct snd_soc_dapm_route mt8186_memif_routes[] = {
 	{"UL8", NULL, "UL8_CH2"},
 	{"UL8_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
 	{"UL8_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
-
-	{"HW_GAIN2_IN_CH1", "ADDA_UL_CH1 Switch", "ADDA_UL_Mux"},
-	{"HW_GAIN2_IN_CH2", "ADDA_UL_CH2 Switch", "ADDA_UL_Mux"},
 };
 
 static const struct mtk_base_memif_data memif_data[MT8186_MEMIF_NUM] = {
@@ -2750,11 +2762,18 @@ static int mt8186_afe_runtime_resume(struct device *dev)
 	}
 
 	/* enable audio sys DCM for power saving */
-	regmap_update_bits(afe_priv->infracfg, PERI_BUS_DCM_CTRL, BIT(29), BIT(29));
+	if (afe_priv->soc->has_infra_dcm)
+		regmap_update_bits(afe_priv->infracfg, PERI_BUS_DCM_CTRL,
+				   BIT(29), BIT(29));
 	regmap_update_bits(afe->regmap, AUDIO_TOP_CON0, BIT(29), BIT(29));
 
 	/* force cpu use 8_24 format when writing 32bit data */
 	regmap_update_bits(afe->regmap, AFE_MEMIF_CON0, CPU_HD_ALIGN_MASK_SFT, 0);
+
+	/* ADDA FIFO idle state, see mtk_adda_fifo_event() */
+	regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0,
+			   afe_priv->soc->adda_fifo_auto_rst_mask,
+			   afe_priv->soc->adda_fifo_auto_rst_mask);
 
 	/* set all output port to 24bit */
 	regmap_write(afe->regmap, AFE_CONN_24BIT, 0xffffffff);
@@ -2804,6 +2823,29 @@ static int mt8186_dai_memif_register(struct mtk_base_afe *afe)
 	return 0;
 }
 
+static int mt8186_dai_memif_tdm_register(struct mtk_base_afe *afe)
+{
+	struct mt8186_afe_private *afe_priv = afe->platform_priv;
+	struct mtk_base_afe_dai *dai;
+
+	if (!afe_priv->soc->has_tdm)
+		return 0;
+
+	dai = devm_kzalloc_obj(afe->dev, *dai);
+	if (!dai)
+		return -ENOMEM;
+
+	list_add(&dai->list, &afe->sub_dais);
+
+	dai->dai_drivers = mt8186_memif_tdm_dai_driver;
+	dai->num_dai_drivers = ARRAY_SIZE(mt8186_memif_tdm_dai_driver);
+	dai->dapm_widgets = mt8186_memif_tdm_widgets;
+	dai->num_dapm_widgets = ARRAY_SIZE(mt8186_memif_tdm_widgets);
+	dai->dapm_routes = mt8186_memif_tdm_routes;
+	dai->num_dapm_routes = ARRAY_SIZE(mt8186_memif_tdm_routes);
+	return 0;
+}
+
 typedef int (*dai_register_cb)(struct mtk_base_afe *);
 static const dai_register_cb dai_register_cbs[] = {
 	mt8186_dai_adda_register,
@@ -2814,12 +2856,15 @@ static const dai_register_cb dai_register_cbs[] = {
 	mt8186_dai_pcm_register,
 	mt8186_dai_hostless_register,
 	mt8186_dai_memif_register,
+	mt8186_dai_memif_tdm_register,
 };
 
 static int mt8186_afe_pcm_dev_probe(struct platform_device *pdev)
 {
 	struct mtk_base_afe *afe;
 	struct mt8186_afe_private *afe_priv;
+	const struct mtk_base_memif_data *memifs = memif_data;
+	struct regmap_config regmap_config = mt8186_afe_regmap_config;
 	struct reset_control *rstc;
 	struct device *dev = &pdev->dev;
 	int i, ret, irq_id;
@@ -2838,6 +2883,7 @@ static int mt8186_afe_pcm_dev_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	afe_priv = afe->platform_priv;
+	afe_priv->soc = of_device_get_match_data(dev);
 	afe->dev = &pdev->dev;
 
 	ret = devm_of_reserved_mem_device_init(dev);
@@ -2862,8 +2908,21 @@ static int mt8186_afe_pcm_dev_probe(struct platform_device *pdev)
 	if (!afe->memif)
 		return -ENOMEM;
 
+	if (afe_priv->soc->memif_enable_reg != AFE_DAC_CON0) {
+		struct mtk_base_memif_data *copy;
+
+		copy = devm_kmemdup(dev, memif_data, sizeof(memif_data),
+				    GFP_KERNEL);
+		if (!copy)
+			return -ENOMEM;
+
+		for (i = 0; i < afe->memif_size; i++)
+			copy[i].enable_reg = afe_priv->soc->memif_enable_reg;
+		memifs = copy;
+	}
+
 	for (i = 0; i < afe->memif_size; i++) {
-		afe->memif[i].data = &memif_data[i];
+		afe->memif[i].data = &memifs[i];
 		afe->memif[i].irq_usage = memif_irq_usage[i];
 		afe->memif[i].const_irq = 1;
 	}
@@ -2910,7 +2969,10 @@ static int mt8186_afe_pcm_dev_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret, "mtk_afe_combine_sub_dai fail\n");
 
 	/* reset controller to reset audio regs before regmap cache */
-	rstc = devm_reset_control_get_exclusive(dev, "audiosys");
+	if (afe_priv->soc->has_audiosys_reset)
+		rstc = devm_reset_control_get_exclusive(dev, "audiosys");
+	else
+		rstc = NULL;
 	if (IS_ERR(rstc))
 		return dev_err_probe(dev, PTR_ERR(rstc), "could not get audiosys reset\n");
 
@@ -2929,8 +2991,10 @@ static int mt8186_afe_pcm_dev_probe(struct platform_device *pdev)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to resume device\n");
 
+	regmap_config.max_register = afe_priv->soc->max_register;
+	regmap_config.num_reg_defaults_raw = afe_priv->soc->max_register;
 	afe->regmap = devm_regmap_init_mmio(dev, afe->base_addr,
-					    &mt8186_afe_regmap_config);
+					    &regmap_config);
 	if (IS_ERR(afe->regmap)) {
 		ret = PTR_ERR(afe->regmap);
 		goto err_pm_disable;
@@ -2976,8 +3040,17 @@ err_pm_disable:
 	return ret;
 }
 
+static const struct mt8186_afe_soc_data mt8186_afe_soc_data = {
+	.memif_enable_reg = AFE_DAC_CON0,
+	.max_register = AFE_MAX_REGISTER,
+	.has_tdm = true,
+	.has_3rd_dac = true,
+	.has_infra_dcm = true,
+	.has_audiosys_reset = true,
+};
+
 static const struct of_device_id mt8186_afe_pcm_dt_match[] = {
-	{ .compatible = "mediatek,mt8186-sound", },
+	{ .compatible = "mediatek,mt8186-sound", .data = &mt8186_afe_soc_data },
 	{},
 };
 MODULE_DEVICE_TABLE(of, mt8186_afe_pcm_dt_match);

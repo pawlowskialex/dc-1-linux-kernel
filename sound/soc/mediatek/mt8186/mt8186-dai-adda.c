@@ -215,6 +215,36 @@ static int mtk_adda_pad_top_event(struct snd_soc_dapm_widget *w,
 	return 0;
 }
 
+/*
+ * MT6789 has a second FIFO auto-reset control next to the MT8186 one; it
+ * follows the same (inverted) state: cleared while the FIFO is in use.
+ */
+static int mtk_adda_fifo_event(struct snd_soc_dapm_widget *w,
+			       struct snd_kcontrol *kcontrol,
+			       int event)
+{
+	struct snd_soc_component *cmpnt = snd_soc_dapm_to_component(w->dapm);
+	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(cmpnt);
+	struct mt8186_afe_private *afe_priv = afe->platform_priv;
+	unsigned int mask = afe_priv->soc->adda_fifo_auto_rst_mask;
+
+	if (!mask)
+		return 0;
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0, mask, 0);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		regmap_update_bits(afe->regmap, AFE_ADDA_UL_DL_CON0, mask, mask);
+		break;
+	default:
+		break;
+	}
+
+	return 0;
+}
+
 static int mtk_adda_mtkaif_cfg_event(struct snd_soc_dapm_widget *w,
 				     struct snd_kcontrol *kcontrol,
 				     int event)
@@ -429,7 +459,8 @@ static const struct snd_soc_dapm_widget mtk_dai_adda_widgets[] = {
 	SND_SOC_DAPM_SUPPLY_S("ADDA_FIFO", SUPPLY_SEQ_ADDA_FIFO,
 			      AFE_ADDA_UL_DL_CON0,
 			      AFE_ADDA_FIFO_AUTO_RST_SFT, 1,
-			      NULL, 0),
+			      mtk_adda_fifo_event,
+			      SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
 
 	SND_SOC_DAPM_MUX("ADDA_UL_Mux", SND_SOC_NOPM, 0, 0,
 			 &adda_ul_mux_control),

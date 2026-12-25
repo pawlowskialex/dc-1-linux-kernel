@@ -569,6 +569,28 @@ void mt8186_mck_disable(struct mtk_base_afe *afe, int mck_id)
 		clk_disable_unprepare(afe_priv->clk[m_sel_id]);
 }
 
+static bool mt8186_afe_clk_present(const struct mt8186_afe_soc_data *soc,
+				   int id)
+{
+	switch (id) {
+	case CLK_TDM:
+	case CLK_ETDM_IN1_BCLK:
+	case CLK_ETDM_OUT1_BCLK:
+	case CLK_TOP_TDM_M_SEL:
+	case CLK_TOP_APLL12_DIV_TDM:
+		return soc->has_tdm;
+	case CLK_ADDA6_ADC:
+	case CLK_ADDA6_ADC_HIRES:
+	case CLK_3RD_DAC:
+	case CLK_3RD_DAC_PREDIS:
+	case CLK_3RD_DAC_TML:
+	case CLK_3RD_DAC_HIRES:
+		return soc->has_3rd_dac;
+	default:
+		return true;
+	}
+}
+
 int mt8186_init_clock(struct mtk_base_afe *afe)
 {
 	struct mt8186_afe_private *afe_priv = afe->platform_priv;
@@ -582,6 +604,10 @@ int mt8186_init_clock(struct mtk_base_afe *afe)
 		return -ENOMEM;
 
 	for (i = 0; i < CLK_NUM; i++) {
+		/* Absent clocks stay NULL, which the clk API ignores */
+		if (!mt8186_afe_clk_present(afe_priv->soc, i))
+			continue;
+
 		afe_priv->clk[i] = devm_clk_get(afe->dev, aud_clks[i]);
 		if (IS_ERR(afe_priv->clk[i])) {
 			dev_err(afe->dev, "%s devm_clk_get %s fail, ret %ld\n",

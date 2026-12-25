@@ -138,7 +138,30 @@ struct snd_pcm_substream;
 struct mtk_base_irq_data;
 struct clk;
 
+/**
+ * struct mt8186_afe_soc_data - differences between SoCs with this AFE
+ * @memif_enable_reg: register holding the memory interface enable bits
+ * @max_register: highest register of the AFE
+ * @adda_fifo_auto_rst_mask: further ADDA FIFO auto-reset bits, handled like
+ *			     AFE_ADDA_FIFO_AUTO_RST (set while the FIFO is idle)
+ * @has_tdm: the SoC has the TDM/ETDM interface, the channel merger (CM1)
+ *	     and the interconnect ports from CONN58 on that UL7/UL8 use
+ * @has_3rd_dac: the SoC has the third DAC and the ADDA6 ADC
+ * @has_infra_dcm: audio bus DCM is controlled from infracfg PERI_BUS_DCM_CTRL
+ * @has_audiosys_reset: the audio system can be reset through the watchdog
+ */
+struct mt8186_afe_soc_data {
+	unsigned int memif_enable_reg;
+	unsigned int max_register;
+	unsigned int adda_fifo_auto_rst_mask;
+	bool has_tdm;
+	bool has_3rd_dac;
+	bool has_infra_dcm;
+	bool has_audiosys_reset;
+};
+
 struct mt8186_afe_private {
+	const struct mt8186_afe_soc_data *soc;
 	struct clk **clk;
 	struct clk_lookup **lookup;
 	struct regmap *topckgen;
