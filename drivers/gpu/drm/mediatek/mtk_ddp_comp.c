@@ -8,10 +8,11 @@
 
 #include <linux/bitfield.h>
 #include <linux/clk.h>
+#include <linux/component.h>
 #include <linux/of.h>
-#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/soc/mediatek/mtk-cmdq.h>
 #include <drm/display/drm_dsc.h>
 #include <drm/drm_print.h>
@@ -851,13 +852,6 @@ static void mtk_ddp_comp_put_device(void *_dev)
 	put_device(dev);
 }
 
-static void mtk_ddp_comp_clk_put(void *_clk)
-{
-	struct clk *clk = _clk;
-
-	clk_put(clk);
-}
-
 static const struct mtk_dsc_data mt6789_dsc_data = {
 	.con = DSC_UFOE_SEL,
 	.mode = 0x101,
@@ -867,23 +861,13 @@ static const struct mtk_dsc_data mt6789_dsc_data = {
 	.shadow = BIT(6),
 };
 
-static const struct of_device_id mtk_dsc_encoder_match[] = {
-	{ .compatible = "mediatek,mt6789-disp-dsc", .data = &mt6789_dsc_data },
-	{ /* sentinel */ }
-};
-
 int mtk_ddp_comp_init(struct device *dev, struct device_node *node, struct mtk_ddp_comp *comp,
 		      unsigned int comp_id)
 {
 	struct platform_device *comp_pdev;
-	enum mtk_ddp_comp_type type;
-	struct mtk_ddp_comp_dev *priv;
-	int ret;
 
 	if (comp_id >= DDP_COMPONENT_DRM_ID_MAX)
 		return -EINVAL;
-
-	type = mtk_ddp_matches[comp_id].type;
 
 	comp->id = comp_id;
 	comp->funcs = mtk_ddp_matches[comp_id].funcs;
@@ -900,56 +884,96 @@ int mtk_ddp_comp_init(struct device *dev, struct device_node *node, struct mtk_d
 	}
 	comp->dev = &comp_pdev->dev;
 
-	ret = devm_add_action_or_reset(dev, mtk_ddp_comp_put_device, comp->dev);
-	if (ret)
-		return ret;
+	return devm_add_action_or_reset(dev, mtk_ddp_comp_put_device, comp->dev);
+}
 
-	if (type == MTK_DISP_AAL ||
-	    type == MTK_DISP_BLS ||
-	    type == MTK_DISP_CCORR ||
-	    type == MTK_DISP_COLOR ||
-	    type == MTK_DISP_GAMMA ||
-	    type == MTK_DISP_MERGE ||
-	    type == MTK_DISP_OVL ||
-	    type == MTK_DISP_OVL_2L ||
-	    type == MTK_DISP_PWM ||
-	    type == MTK_DISP_RDMA ||
-	    type == MTK_DPI ||
-	    type == MTK_DP_INTF ||
-	    type == MTK_DSI)
-		return 0;
+/*
+ * DITHER, DSC, OD, POSTMASK and UFOE are programmed through the DDP component
+ * ops in this file. This driver owns their devices: it maps their registers,
+ * takes their clock and enables runtime PM. Their nodes are in the display
+ * power domain, so they must not stay unbound either: that would keep the
+ * power controller's sync_state() from running.
+ */
+static int mtk_ddp_comp_drv_bind(struct device *dev, struct device *master,
+				 void *data)
+{
+	return 0;
+}
+
+static void mtk_ddp_comp_drv_unbind(struct device *dev, struct device *master,
+				    void *data)
+{
+}
+
+static const struct component_ops mtk_ddp_comp_component_ops = {
+	.bind = mtk_ddp_comp_drv_bind,
+	.unbind = mtk_ddp_comp_drv_unbind,
+};
+
+static int mtk_ddp_comp_drv_probe(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct mtk_ddp_comp_dev *priv;
+	int ret;
 
 	priv = devm_kzalloc_obj(dev, *priv);
 	if (!priv)
 		return -ENOMEM;
 
-	priv->regs = devm_of_iomap(dev, node, 0, NULL);
+	priv->regs = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(priv->regs))
-		return PTR_ERR(priv->regs);
+		return dev_err_probe(dev, PTR_ERR(priv->regs),
+				     "failed to map registers\n");
 
-	priv->clk = of_clk_get(node, 0);
+	priv->clk = devm_clk_get(dev, NULL);
 	if (IS_ERR(priv->clk))
-		return PTR_ERR(priv->clk);
+		return dev_err_probe(dev, PTR_ERR(priv->clk),
+				     "failed to get clock\n");
 
-	ret = devm_add_action_or_reset(dev, mtk_ddp_comp_clk_put, priv->clk);
+	/* DSC encoder data, for the DSC blocks that encode */
+	priv->dsc = of_device_get_match_data(dev);
+
+#if IS_REACHABLE(CONFIG_MTK_CMDQ)
+	ret = cmdq_dev_get_client_reg(dev, &priv->cmdq_reg, 0);
+	if (ret)
+		dev_dbg(dev, "get mediatek,gce-client-reg fail!\n");
+#endif
+
+	platform_set_drvdata(pdev, priv);
+
+	ret = devm_pm_runtime_enable(dev);
 	if (ret)
 		return ret;
 
-	if (type == MTK_DISP_DSC) {
-		const struct of_device_id *match;
-
-		match = of_match_node(mtk_dsc_encoder_match, node);
-		if (match)
-			priv->dsc = match->data;
-	}
-
-#if IS_REACHABLE(CONFIG_MTK_CMDQ)
-	ret = cmdq_dev_get_client_reg(comp->dev, &priv->cmdq_reg, 0);
+	ret = component_add(dev, &mtk_ddp_comp_component_ops);
 	if (ret)
-		dev_dbg(comp->dev, "get mediatek,gce-client-reg fail!\n");
-#endif
-
-	platform_set_drvdata(comp_pdev, priv);
+		return dev_err_probe(dev, ret, "failed to add component\n");
 
 	return 0;
 }
+
+static void mtk_ddp_comp_drv_remove(struct platform_device *pdev)
+{
+	component_del(&pdev->dev, &mtk_ddp_comp_component_ops);
+}
+
+static const struct of_device_id mtk_ddp_comp_driver_dt_match[] = {
+	{ .compatible = "mediatek,mt8167-disp-dither" },
+	{ .compatible = "mediatek,mt8183-disp-dither" },
+	{ .compatible = "mediatek,mt6789-disp-dsc", .data = &mt6789_dsc_data },
+	{ .compatible = "mediatek,mt8195-disp-dsc" },
+	{ .compatible = "mediatek,mt8173-disp-od" },
+	{ .compatible = "mediatek,mt8192-disp-postmask" },
+	{ .compatible = "mediatek,mt8173-disp-ufoe" },
+	{ /* sentinel */ }
+};
+MODULE_DEVICE_TABLE(of, mtk_ddp_comp_driver_dt_match);
+
+struct platform_driver mtk_ddp_comp_driver = {
+	.probe = mtk_ddp_comp_drv_probe,
+	.remove = mtk_ddp_comp_drv_remove,
+	.driver = {
+		.name = "mediatek-disp-comp",
+		.of_match_table = mtk_ddp_comp_driver_dt_match,
+	},
+};
