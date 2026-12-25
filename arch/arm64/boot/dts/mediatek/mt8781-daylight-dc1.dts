@@ -12,6 +12,7 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/regulator/mediatek,mt6397-regulator.h>
+#include <dt-bindings/usb/pd.h>
 #include "mt6789.dtsi"
 #include "mt6789-pinfunc.h"
 
@@ -29,6 +30,16 @@
 		i2c9 = &i2c9;
 		rtc0 = &mt6358_rtc;
 		rtc1 = &board_rtc;
+	};
+
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <8000000>;
+		energy-full-design-microwatt-hours = <30800000>;
+		voltage-min-design-microvolt = <3400000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-current-max-microamp = <2000000>;
+		operating-range-celsius = <0 50>;
 	};
 
 	chosen {
@@ -464,6 +475,61 @@
 	clock-frequency = <100000>;
 	status = "okay";
 
+	pmic@34 {
+		compatible = "mediatek,mt6375";
+		reg = <0x34>;
+		interrupts-extended = <&pio 4 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&mt6375_pins>;
+		wakeup-source;
+
+		mt6375_adc: adc {
+			compatible = "mediatek,mt6375-adc";
+			#io-channel-cells = <1>;
+		};
+
+		mt6375_charger: charger {
+			compatible = "mediatek,mt6375-charger";
+			interrupts = <0>, <1>, <8>, <11>, <31>;
+			interrupt-names = "pwr_rdy", "detach", "vbus_ov", "chg_tout",
+					  "bc12_dn";
+			monitored-battery = <&battery>;
+			power-supplies = <&mt6375_tcpc>;
+		};
+
+		mt6375_otg_vbus: usb-otg-vbus-regulator {
+			regulator-name = "usb-otg-vbus";
+			regulator-min-microvolt = <5000000>;
+			regulator-max-microvolt = <5000000>;
+			regulator-min-microamp = <500000>;
+			regulator-max-microamp = <500000>;
+		};
+
+		mt6375_tcpc: tcpc {
+			compatible = "mediatek,mt6375-tcpc";
+			interrupts = <120>;
+
+			connector {
+				compatible = "usb-c-connector";
+				label = "USB-C";
+				data-role = "device";
+				power-role = "dual";
+				try-power-role = "sink";
+				self-powered;
+				vbus-supply = <&mt6375_otg_vbus>;
+				source-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_DUAL_ROLE |
+								    PDO_FIXED_USB_COMM)>;
+				sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE |
+								   PDO_FIXED_USB_COMM)
+					     PDO_FIXED(9000, 3000, 0)
+					     PDO_FIXED(12000, 3000, 0)>;
+				op-sink-microwatt = <10000000>;
+			};
+		};
+	};
+
 	frontlight_white: backlight@3c {
 		compatible = "richtek,rt4539";
 		reg = <0x3c>;
@@ -498,6 +564,7 @@
 	fuel-gauge@55 {
 		compatible = "ti,bq78z100";
 		reg = <0x55>;
+		power-supplies = <&mt6375_charger>;
 	};
 };
 
@@ -832,6 +899,14 @@
 				 <PINMUX_GPIO67__FUNC_KPCOL1>;
 			input-enable;
 			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mt6375_pins: mt6375-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO4__FUNC_GPIO4>;
+			input-enable;
+			bias-pull-up;
 		};
 	};
 
