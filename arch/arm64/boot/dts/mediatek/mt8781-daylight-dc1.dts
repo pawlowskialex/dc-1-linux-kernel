@@ -283,6 +283,8 @@
 };
 
 &dsi0 {
+	status = "okay";
+
 	panel: panel@0 {
 		compatible = "daylight,dc-1-sharp-nt36523n", "novatek,nt36523n";
 		reg = <0>;
@@ -435,6 +437,10 @@
 
 &mfg1 {
 	domain-supply = <&mt6366_vgpu_reg>;
+};
+
+&mipi_tx0 {
+	status = "okay";
 };
 
 &mmc0 {
