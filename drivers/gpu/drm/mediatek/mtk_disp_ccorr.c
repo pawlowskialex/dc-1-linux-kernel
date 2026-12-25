@@ -81,7 +81,26 @@ void mtk_ccorr_stop(struct device *dev)
 	writel_relaxed(0x0, ccorr->regs + DISP_CCORR_EN);
 }
 
-void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
+/* Make each output channel the BT.709 luma of what the matrix gave before. */
+static void mtk_ccorr_to_grey(u16 *coeffs)
+{
+	/* in 1/2048 */
+	static const int luma[] = { 435, 1465, 148 };
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		int sum = luma[0] * (s16)coeffs[i] +
+			  luma[1] * (s16)coeffs[3 + i] +
+			  luma[2] * (s16)coeffs[6 + i];
+
+		coeffs[i] = DIV_ROUND_CLOSEST(sum, 2048);
+		coeffs[3 + i] = coeffs[i];
+		coeffs[6 + i] = coeffs[i];
+	}
+}
+
+void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state,
+		       bool monochrome)
 {
 	struct mtk_disp_ccorr *ccorr = dev_get_drvdata(dev);
 	struct drm_property_blob *blob = state->ctm;
@@ -92,14 +111,23 @@ void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
 	struct cmdq_pkt *cmdq_pkt = NULL;
 	u32 matrix_bits = ccorr->data->matrix_bits;
 
-	if (!blob)
+	if (blob) {
+		ctm = (struct drm_color_ctm *)blob->data;
+		input = ctm->matrix;
+
+		for (i = 0; i < ARRAY_SIZE(coeffs); i++)
+			coeffs[i] = drm_color_ctm_s31_32_to_qm_n(input[i], 2,
+								 matrix_bits);
+	} else if (monochrome) {
+		coeffs[0] = BIT(matrix_bits);
+		coeffs[4] = BIT(matrix_bits);
+		coeffs[8] = BIT(matrix_bits);
+	} else {
 		return;
+	}
 
-	ctm = (struct drm_color_ctm *)blob->data;
-	input = ctm->matrix;
-
-	for (i = 0; i < ARRAY_SIZE(coeffs); i++)
-		coeffs[i] = drm_color_ctm_s31_32_to_qm_n(input[i], 2, matrix_bits);
+	if (monochrome)
+		mtk_ccorr_to_grey(coeffs);
 
 	mtk_ddp_write(cmdq_pkt, coeffs[0] << 16 | coeffs[1],
 		      &ccorr->cmdq_reg, ccorr->regs, DISP_CCORR_COEF_0);
