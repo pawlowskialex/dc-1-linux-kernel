@@ -32,6 +32,7 @@ properties:
       - ilitek,ili2326
       - ilitek,ili2520
       - ilitek,ili2521
+      - ilitek,ili2910
       # MAXI MAX11801 Resistive touch screen controller with i2c interface
       - maxim,max11801
       # Microchip AR1020 and AR1021 touchscreen interface (I2C)
