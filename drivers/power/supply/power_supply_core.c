@@ -447,6 +447,48 @@ int power_supply_get_property_from_supplier(struct power_supply *psy,
 }
 EXPORT_SYMBOL_GPL(power_supply_get_property_from_supplier);
 
+struct psy_for_each_supplicant_data {
+	struct power_supply *psy;
+	int (*fn)(struct power_supply *psy, void *data);
+	void *data;
+};
+
+static int __power_supply_supplicant_cb(struct power_supply *epsy, void *_data)
+{
+	struct psy_for_each_supplicant_data *data = _data;
+
+	if (!__power_supply_is_supplied_by(data->psy, epsy))
+		return 0;
+
+	return data->fn(epsy, data->data);
+}
+
+/**
+ * power_supply_for_each_supplicant() - Iterate over the supplies @psy supplies
+ * @psy: The supplier, e.g. a charger
+ * @data: Passed to @fn
+ * @fn: Called for each power supply that @psy supplies, as listed in its
+ *	supplied_to or the supply's supplied_from; a non-zero return value
+ *	stops the iteration
+ *
+ * This lets a charger find the battery it charges, for example to read its
+ * temperature.
+ *
+ * Return: 0, or the non-zero value @fn returned.
+ */
+int power_supply_for_each_supplicant(struct power_supply *psy, void *data,
+				     int (*fn)(struct power_supply *psy, void *data))
+{
+	struct psy_for_each_supplicant_data cb_data = {
+		.psy = psy,
+		.fn = fn,
+		.data = data,
+	};
+
+	return power_supply_for_each_psy(&cb_data, __power_supply_supplicant_cb);
+}
+EXPORT_SYMBOL_GPL(power_supply_for_each_supplicant);
+
 static int power_supply_match_device_by_name(struct device *dev, const void *data)
 {
 	const char *name = data;
