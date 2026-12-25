@@ -47,6 +47,8 @@
 #define DISP_REG_OVL_ADDR_MT2701		0x0040
 #define DISP_REG_OVL_CLRFMT_EXT			0x02d0
 #define DISP_REG_OVL_FLOW_CTRL_DBG		0x0240
+#define OVL_FLOW_STATE					GENMASK(9, 0)
+#define OVL_FLOW_STATE_WAIT_SOF				BIT(1)
 #define OVL_FLOW_LAYER_IDLE(n)				BIT(19 - (n))
 #define OVL_CON_CLRFMT_BIT_DEPTH_MASK(n)		(GENMASK(1, 0) << (4 * (n)))
 #define OVL_CON_CLRFMT_BIT_DEPTH(depth, n)		((depth) << (4 * (n)))
@@ -215,6 +217,15 @@ void mtk_ovl_unregister_vblank_cb(struct device *dev)
 
 	ovl->vblank_cb = NULL;
 	ovl->vblank_cb_data = NULL;
+}
+
+/* Has the OVL finished its frame, and not started the next one? */
+bool mtk_ovl_frame_idle(struct device *dev)
+{
+	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+	u32 val = readl(ovl->regs + DISP_REG_OVL_FLOW_CTRL_DBG);
+
+	return (val & OVL_FLOW_STATE) == OVL_FLOW_STATE_WAIT_SOF;
 }
 
 void mtk_ovl_enable_vblank(struct device *dev)
