@@ -52,6 +52,8 @@ struct panel_desc {
 
 	const struct drm_display_mode *modes;
 	unsigned int num_modes;
+	/* lowest refresh rate, for panels that can wait for the next frame */
+	unsigned int min_vrefresh;
 	const struct mipi_dsi_device_info dsi_info;
 	int (*init_sequence)(struct panel_info *pinfo);
 	void (*reset)(struct panel_info *pinfo);
@@ -1074,6 +1076,7 @@ static void dc1_sharp_reset(struct panel_info *pinfo)
 static const struct panel_desc dc1_sharp_desc = {
 	.modes = dc1_sharp_modes,
 	.num_modes = ARRAY_SIZE(dc1_sharp_modes),
+	.min_vrefresh = 6,
 	.width_mm = 160,
 	.height_mm = 213,
 	.bpc = 8,
@@ -1219,6 +1222,7 @@ static int nt36523_get_modes(struct drm_panel *panel,
 			       struct drm_connector *connector)
 {
 	struct panel_info *pinfo = to_panel_info(panel);
+	unsigned int max_vrefresh = 0;
 	int i;
 
 	for (i = 0; i < pinfo->desc->num_modes; i++) {
@@ -1238,11 +1242,18 @@ static int nt36523_get_modes(struct drm_panel *panel,
 
 		drm_mode_set_name(mode);
 		drm_mode_probed_add(connector, mode);
+		max_vrefresh = max_t(unsigned int, max_vrefresh,
+				     drm_mode_vrefresh(mode));
 	}
 
 	connector->display_info.width_mm = pinfo->desc->width_mm;
 	connector->display_info.height_mm = pinfo->desc->height_mm;
 	connector->display_info.bpc = pinfo->desc->bpc;
+	if (pinfo->desc->min_vrefresh) {
+		connector->display_info.monitor_range.min_vfreq =
+			pinfo->desc->min_vrefresh;
+		connector->display_info.monitor_range.max_vfreq = max_vrefresh;
+	}
 
 	return pinfo->desc->num_modes;
 }
