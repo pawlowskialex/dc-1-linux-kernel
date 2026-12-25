@@ -712,7 +712,12 @@ static int tcpci_init(struct tcpc_dev *tcpc)
 
 	tcpci->alert_mask = reg;
 
-	return 0;
+	/*
+	 * Only the alerts handled here may drive the alert line: the reset
+	 * value of the mask lets every alert assert it, including those that
+	 * tcpci_irq() can't clear, such as a fault.
+	 */
+	return tcpci_write16(tcpci, TCPC_ALERT_MASK, reg);
 }
 
 irqreturn_t tcpci_irq(struct tcpci *tcpci)
