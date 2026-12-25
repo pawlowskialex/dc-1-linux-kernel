@@ -212,6 +212,8 @@ int vdec_hw_try_ctrl(struct v4l2_ctrl *ctrl)
 	case V4L2_CID_STATELESS_H264_SPS:
 	case V4L2_CID_STATELESS_H264_PPS:
 		return vdec_h264_hw_try_ctrl(ctrl);
+	case V4L2_CID_STATELESS_VP8_FRAME:
+		return vdec_vp8_hw_try_ctrl(ctrl);
 	default:
 		return 0;
 	}
