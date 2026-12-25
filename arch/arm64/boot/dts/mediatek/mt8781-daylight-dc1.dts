@@ -516,7 +516,7 @@
 			connector {
 				compatible = "usb-c-connector";
 				label = "USB-C";
-				data-role = "device";
+				data-role = "dual";
 				power-role = "dual";
 				try-power-role = "sink";
 				self-powered;
@@ -528,6 +528,19 @@
 					     PDO_FIXED(9000, 3000, 0)
 					     PDO_FIXED(12000, 3000, 0)>;
 				op-sink-microwatt = <10000000>;
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					port@0 {
+						reg = <0>;
+
+						usb_con_hs: endpoint {
+							remote-endpoint = <&usb_role_sw>;
+						};
+					};
+				};
 			};
 		};
 	};
@@ -1299,6 +1312,16 @@
 	};
 };
 
+&u2phy {
+	status = "okay";
+};
+
+&u2port0 {
+	/* VBUS goes to the MT6375 port controller, not to this port */
+	mediatek,force-vbus-valid;
+	mediatek,eye-vrt = <7>;
+};
+
 &ufshci {
 	vcc-supply = <&mt6366_vemc_reg>;
 	status = "okay";
@@ -1306,4 +1329,16 @@
 
 &ufsphy {
 	status = "okay";
+};
+
+&usb {
+	dr_mode = "otg";
+	usb-role-switch;
+	status = "okay";
+
+	port {
+		usb_role_sw: endpoint {
+			remote-endpoint = <&usb_con_hs>;
+		};
+	};
 };
