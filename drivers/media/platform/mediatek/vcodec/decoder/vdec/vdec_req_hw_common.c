@@ -216,6 +216,10 @@ int vdec_hw_try_ctrl(struct v4l2_ctrl *ctrl)
 		return vdec_vp8_hw_try_ctrl(ctrl);
 	case V4L2_CID_STATELESS_VP9_FRAME:
 		return vdec_vp9_hw_try_ctrl(ctrl);
+	case V4L2_CID_STATELESS_HEVC_SPS:
+	case V4L2_CID_STATELESS_HEVC_PPS:
+	case V4L2_CID_STATELESS_HEVC_DECODE_PARAMS:
+		return vdec_hevc_hw_try_ctrl(ctrl);
 	default:
 		return 0;
 	}

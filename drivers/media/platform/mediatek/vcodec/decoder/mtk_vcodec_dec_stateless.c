@@ -667,6 +667,7 @@ static void mtk_vcodec_dec_fill_h265_level(struct v4l2_ctrl_config *cfg,
 					   struct mtk_vcodec_dec_ctx *ctx)
 {
 	switch (ctx->dev->chip_name) {
+	case MTK_VDEC_MT6789:
 	case MTK_VDEC_MT8188:
 		cfg->max = V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1;
 		break;
@@ -683,6 +684,7 @@ static void mtk_vcodec_dec_fill_h265_profile(struct v4l2_ctrl_config *cfg,
 					     struct mtk_vcodec_dec_ctx *ctx)
 {
 	switch (ctx->dev->chip_name) {
+	case MTK_VDEC_MT6789:
 	case MTK_VDEC_MT8188:
 	case MTK_VDEC_MT8195:
 		cfg->max = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10;
@@ -1007,7 +1009,8 @@ const struct mtk_vcodec_dec_pdata mtk_vdec_6789_pdata = {
 	.hw_arch = MTK_VDEC_PURE_SINGLE_CORE,
 	.fw_less = true,
 	.capability = MTK_VDEC_IS_SUPPORT_10BIT | MTK_VDEC_FORMAT_VP8_FRAME |
-		      MTK_VDEC_FORMAT_VP9_FRAME | MTK_VDEC_FORMAT_MPEG2_SLICE,
+		      MTK_VDEC_FORMAT_VP9_FRAME | MTK_VDEC_FORMAT_MPEG2_SLICE |
+		      MTK_VDEC_FORMAT_HEVC_FRAME,
 };
 
 const struct mtk_vcodec_dec_pdata mtk_vdec_8183_pdata = {
