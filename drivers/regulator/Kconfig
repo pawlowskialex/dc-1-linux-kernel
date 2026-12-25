@@ -1003,6 +1003,16 @@ config REGULATOR_MT6370
 	  This driver supports the control for DisplayBias voltages and one
 	  general purpose LDO which is commonly used to drive the vibrator.
 
+config REGULATOR_MT6375_OTG
+	tristate "MediaTek MT6375 USB OTG boost regulator"
+	depends on MFD_MT6370
+	help
+	  Say Y here to enable the regulator that supplies VBUS from the
+	  MediaTek MT6375 charger's converter running as a boost (USB OTG).
+
+	  This driver can also be built as a module. If so, the module will be
+	  called "mt6375-otg-regulator".
+
 config REGULATOR_MT6380
 	tristate "MediaTek MT6380 PMIC"
 	depends on MTK_PMIC_WRAP
