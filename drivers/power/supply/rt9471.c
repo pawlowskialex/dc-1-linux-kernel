@@ -162,6 +162,8 @@ struct rt9471_chip {
 	struct mutex var_lock;
 	enum power_supply_usb_type psy_usb_type;
 	int psy_usb_curr;
+	struct gpio_desc *ce_gpio;
+	bool secondary;
 };
 
 static const struct reg_field rt9471_reg_fields[F_MAX_FIELDS] = {
@@ -399,6 +401,35 @@ static int rt9471_charger_property_is_writeable(struct power_supply *psy,
 	}
 }
 
+static void rt9471_charge_pin_off(void *data)
+{
+	struct rt9471_chip *chip = data;
+
+	gpiod_set_value_cansleep(chip->ce_gpio, 0);
+}
+
+/*
+ * A secondary charger's charge enable pin is on only while charging is
+ * enabled, so that the charger cannot charge on its own whatever its
+ * registers hold.
+ */
+static int rt9471_set_charge_enable(struct rt9471_chip *chip, bool en)
+{
+	int ret;
+
+	if (chip->secondary && !en)
+		gpiod_set_value_cansleep(chip->ce_gpio, 0);
+
+	ret = regmap_field_write(chip->rm_fields[F_CHG_EN], en);
+	if (ret)
+		return ret;
+
+	if (chip->secondary && en)
+		gpiod_set_value_cansleep(chip->ce_gpio, 1);
+
+	return 0;
+}
+
 static int rt9471_charger_set_property(struct power_supply *psy,
 				       enum power_supply_property psp,
 				       const union power_supply_propval *val)
@@ -407,8 +438,7 @@ static int rt9471_charger_set_property(struct power_supply *psy,
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
-		return regmap_field_write(chip->rm_fields[F_CHG_EN],
-					  !!val->intval);
+		return rt9471_set_charge_enable(chip, !!val->intval);
 	case POWER_SUPPLY_PROP_ONLINE:
 		return regmap_field_write(chip->rm_fields[F_HZ], !val->intval);
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
@@ -906,11 +936,26 @@ static int rt9471_probe(struct i2c_client *i2c)
 	mutex_init(&chip->var_lock);
 	i2c_set_clientdata(i2c, chip);
 
-	/* Default pull charge enable gpio to make 'CHG_EN' by SW control only */
-	ce_gpio = devm_gpiod_get_optional(dev, "charge-enable", GPIOD_OUT_HIGH);
+	chip->secondary = device_property_read_bool(dev, "richtek,secondary-charger");
+
+	/*
+	 * Default pull charge enable gpio to make 'CHG_EN' by SW control only.
+	 * A secondary charger keeps it off until the primary enables charging.
+	 */
+	ce_gpio = devm_gpiod_get_optional(dev, "charge-enable",
+					  chip->secondary ? GPIOD_OUT_LOW :
+							    GPIOD_OUT_HIGH);
 	if (IS_ERR(ce_gpio))
 		return dev_err_probe(dev, PTR_ERR(ce_gpio),
 				     "Failed to config charge enable gpio\n");
+	chip->ce_gpio = ce_gpio;
+
+	if (chip->secondary) {
+		/* Not charging on its own once nothing controls it any more */
+		ret = devm_add_action_or_reset(dev, rt9471_charge_pin_off, chip);
+		if (ret)
+			return ret;
+	}
 
 	regmap = devm_regmap_init_i2c(i2c, &rt9471_regmap_config);
 	if (IS_ERR(regmap))
@@ -933,6 +978,15 @@ static int rt9471_probe(struct i2c_client *i2c)
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to init registers\n");
 
+	if (chip->secondary) {
+		/* Input and charging stay off until the primary enables them */
+		ret = regmap_field_write(chip->rm_fields[F_CHG_EN], 0);
+		if (!ret)
+			ret = regmap_field_write(chip->rm_fields[F_HZ], 1);
+		if (ret)
+			return dev_err_probe(dev, ret, "Failed to disable charging\n");
+	}
+
 	ret = devm_regmap_add_irq_chip(dev, regmap, i2c->irq,
 				       IRQF_TRIGGER_FALLING | IRQF_ONESHOT, 0,
 				       &rt9471_irq_chip, &chip->irq_chip_data);
@@ -951,6 +1005,10 @@ static int rt9471_probe(struct i2c_client *i2c)
 	if (ret)
 		return ret;
 
+	/* The primary charger of a secondary one does the port detection */
+	if (chip->secondary)
+		return 0;
+
 	/* After IRQs are all initialized, enable port detection by default */
 	return regmap_field_write(chip->rm_fields[F_BC12_EN], 1);
 }
@@ -958,6 +1016,10 @@ static int rt9471_probe(struct i2c_client *i2c)
 static void rt9471_shutdown(struct i2c_client *i2c)
 {
 	struct rt9471_chip *chip = i2c_get_clientdata(i2c);
+
+	/* With its reset defaults, a secondary charger would charge on its own */
+	if (chip->secondary)
+		gpiod_set_value_cansleep(chip->ce_gpio, 0);
 
 	/*
 	 * There's no external reset pin. Do register reset to guarantee charger
