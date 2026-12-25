@@ -869,7 +869,8 @@ static const struct regmap_irq_chip rt9471_irq_chip = {
 };
 
 static const struct reg_sequence rt9471_init_regs[] = {
-	REG_SEQ0(RT9471_REG_INFO, 0x80), /* REG_RST */
+	/* REG_RST, the chip can miss accesses for a moment after it */
+	REG_SEQ(RT9471_REG_INFO, 0x80, 10000),
 	REG_SEQ0(RT9471_REG_TOP, 0xC0), /* WDT = 0 */
 	REG_SEQ0(RT9471_REG_FUNC, 0x01), /* BATFET_DIS_DLY = 0 */
 	REG_SEQ0(RT9471_REG_IBUS, 0x0A), /* AUTO_AICR = 0 */
