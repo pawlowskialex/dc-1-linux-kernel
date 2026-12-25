@@ -108,6 +108,27 @@ static const struct mtk_stateless_control mtk_stateless_controls[] = {
 		.codec_type = V4L2_PIX_FMT_VP9_FRAME,
 	},
 	{
+		.cfg = {
+			.id = V4L2_CID_STATELESS_MPEG2_SEQUENCE,
+		},
+		.codec_type = V4L2_PIX_FMT_MPEG2_SLICE,
+		.fw_less_only = true,
+	},
+	{
+		.cfg = {
+			.id = V4L2_CID_STATELESS_MPEG2_PICTURE,
+		},
+		.codec_type = V4L2_PIX_FMT_MPEG2_SLICE,
+		.fw_less_only = true,
+	},
+	{
+		.cfg = {
+			.id = V4L2_CID_STATELESS_MPEG2_QUANTISATION,
+		},
+		.codec_type = V4L2_PIX_FMT_MPEG2_SLICE,
+		.fw_less_only = true,
+	},
+	{
 		/* the firmware parses the compressed header itself */
 		.cfg = {
 			.id = V4L2_CID_STATELESS_VP9_COMPRESSED_HDR,
@@ -841,13 +862,14 @@ static void mtk_vcodec_add_formats(unsigned int fourcc,
 	case V4L2_PIX_FMT_VP9_FRAME:
 	case V4L2_PIX_FMT_HEVC_SLICE:
 	case V4L2_PIX_FMT_AV1_FRAME:
+	case V4L2_PIX_FMT_MPEG2_SLICE:
 		mtk_video_formats[count_formats].fourcc = fourcc;
 		mtk_video_formats[count_formats].type = MTK_FMT_DEC;
 		mtk_video_formats[count_formats].num_planes = 1;
 		mtk_video_formats[count_formats].frmsize = stepwise_fhd;
 
 		if (!(ctx->dev->dec_capability & VCODEC_CAPABILITY_4K_DISABLED) &&
-		    fourcc != V4L2_PIX_FMT_VP8_FRAME) {
+		    fourcc != V4L2_PIX_FMT_VP8_FRAME && fourcc != V4L2_PIX_FMT_MPEG2_SLICE) {
 			mtk_video_formats[count_formats].frmsize.max_width =
 				VCODEC_DEC_4K_CODED_WIDTH;
 			mtk_video_formats[count_formats].frmsize.max_height =
@@ -903,6 +925,10 @@ static void mtk_vcodec_get_supported_formats(struct mtk_vcodec_dec_ctx *ctx)
 	}
 	if (ctx->dev->dec_capability & MTK_VDEC_FORMAT_VP9_FRAME) {
 		mtk_vcodec_add_formats(V4L2_PIX_FMT_VP9_FRAME, ctx);
+		out_format_count++;
+	}
+	if (ctx->dev->dec_capability & MTK_VDEC_FORMAT_MPEG2_SLICE) {
+		mtk_vcodec_add_formats(V4L2_PIX_FMT_MPEG2_SLICE, ctx);
 		out_format_count++;
 	}
 	if (ctx->dev->dec_capability & MTK_VDEC_FORMAT_HEVC_FRAME) {
@@ -981,7 +1007,7 @@ const struct mtk_vcodec_dec_pdata mtk_vdec_6789_pdata = {
 	.hw_arch = MTK_VDEC_PURE_SINGLE_CORE,
 	.fw_less = true,
 	.capability = MTK_VDEC_IS_SUPPORT_10BIT | MTK_VDEC_FORMAT_VP8_FRAME |
-		      MTK_VDEC_FORMAT_VP9_FRAME,
+		      MTK_VDEC_FORMAT_VP9_FRAME | MTK_VDEC_FORMAT_MPEG2_SLICE,
 };
 
 const struct mtk_vcodec_dec_pdata mtk_vdec_8183_pdata = {
