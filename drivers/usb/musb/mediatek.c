@@ -13,6 +13,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/usb/role.h>
 #include <linux/usb/usb_phy_generic.h>
 #include "musb_core.h"
@@ -82,6 +83,16 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
 
 		/* The PHY must report an A-device before the session starts */
 		phy_set_mode(glue->phy, glue->phy_mode);
+
+		/*
+		 * In OTG mode, only the gadget driver starts the controller
+		 * (see musb_has_gadget()); without one, start it here.
+		 */
+		if (!musb->gadget_driver) {
+			pm_runtime_get_sync(musb->controller);
+			musb_start(musb);
+			pm_runtime_put_autosuspend(musb->controller);
+		}
 		devctl |= MUSB_DEVCTL_SESSION;
 		musb_writeb(musb->mregs, MUSB_DEVCTL, devctl);
 		MUSB_HST_MODE(musb);
