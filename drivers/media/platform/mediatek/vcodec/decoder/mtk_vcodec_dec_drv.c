@@ -381,8 +381,10 @@ static int mtk_vcodec_probe(struct platform_device *pdev)
 	}
 
 	dev->vdec_pdata = of_device_get_match_data(&pdev->dev);
-	if (!of_property_read_u32(pdev->dev.of_node, "mediatek,vpu",
-				  &rproc_phandle)) {
+	if (dev->vdec_pdata->fw_less) {
+		fw_type = NO_FW;
+	} else if (!of_property_read_u32(pdev->dev.of_node, "mediatek,vpu",
+					 &rproc_phandle)) {
 		fw_type = VPU;
 	} else if (!of_property_read_u32(pdev->dev.of_node, "mediatek,scp",
 					 &rproc_phandle)) {
