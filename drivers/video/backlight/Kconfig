@@ -351,6 +351,17 @@ config BACKLIGHT_RT4831
 	  It's commonly used to drive the display WLED. There're four channels
 	  inisde, and each channel can provide up to 30mA current.
 
+config BACKLIGHT_RT4539
+	tristate "Richtek RT4539 Backlight Driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to enable the backlight driver for the Richtek RT4539, a
+	  6-channel WLED driver with I2C brightness control.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called rt4539.
+
 config BACKLIGHT_SAHARA
 	tristate "Tabletkiosk Sahara Touch-iT Backlight Driver"
 	depends on X86
