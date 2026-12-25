@@ -1139,7 +1139,7 @@ config MFD_MT6360
 	  LDO part includes 4-channel LDOs
 
 config MFD_MT6370
-	tristate "MediaTek MT6370 SubPMIC"
+	tristate "MediaTek MT6370 and MT6375 SubPMIC"
 	select MFD_CORE
 	select REGMAP_I2C
 	select REGMAP_IRQ
@@ -1150,6 +1150,10 @@ config MFD_MT6370
 	  LEDs, dual channel flashlight, WLED backlight driver, display bias
 	  voltage supply, one general purpose LDO, and the USB Type-C & PD
 	  controller complies with the latest USB Type-C and PD standards.
+
+	  It also supports the MediaTek MT6375 SubPMIC: a single cell battery
+	  charger with BC1.2 detection and a USB OTG boost, an ADC, and a USB
+	  Type-C & PD port controller.
 
 	  This driver can also be built as a module. If so, the module
 	  will be called "mt6370".
