@@ -30,6 +30,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -48,6 +49,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -66,6 +68,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -84,6 +87,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -102,6 +106,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -120,6 +125,7 @@
 			enable-method = "psci";
 			clock-frequency = <2000000000>;
 			capacity-dmips-mhz = <578>;
+			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
 			performance-domains = <&performance 0>;
 			i-cache-size = <32768>;
 			i-cache-line-size = <64>;
@@ -138,6 +144,7 @@
 			enable-method = "psci";
 			clock-frequency = <2200000000>;
 			capacity-dmips-mhz = <1024>;
+			cpu-idle-states = <&cpu_off_b &cluster_off_b>;
 			performance-domains = <&performance 1>;
 			i-cache-size = <65536>;
 			i-cache-line-size = <64>;
@@ -156,6 +163,7 @@
 			enable-method = "psci";
 			clock-frequency = <2200000000>;
 			capacity-dmips-mhz = <1024>;
+			cpu-idle-states = <&cpu_off_b &cluster_off_b>;
 			performance-domains = <&performance 1>;
 			i-cache-size = <65536>;
 			i-cache-line-size = <64>;
@@ -200,6 +208,46 @@
 				core7 {
 					cpu = <&cpu7>;
 				};
+			};
+		};
+
+		idle_states: idle-states {
+			entry-method = "psci";
+
+			cpu_off_l: cpu-off-l {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x00010001>;
+				local-timer-stop;
+				entry-latency-us = <50>;
+				exit-latency-us = <100>;
+				min-residency-us = <1600>;
+			};
+
+			cpu_off_b: cpu-off-b {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x00010002>;
+				local-timer-stop;
+				entry-latency-us = <50>;
+				exit-latency-us = <100>;
+				min-residency-us = <1400>;
+			};
+
+			cluster_off_l: cluster-off-l {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x01010101>;
+				local-timer-stop;
+				entry-latency-us = <100>;
+				exit-latency-us = <250>;
+				min-residency-us = <2100>;
+			};
+
+			cluster_off_b: cluster-off-b {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x01010102>;
+				local-timer-stop;
+				entry-latency-us = <100>;
+				exit-latency-us = <250>;
+				min-residency-us = <1900>;
 			};
 		};
 
