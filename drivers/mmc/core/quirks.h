@@ -196,6 +196,14 @@ static const struct mmc_fixup __maybe_unused mmc_ext_csd_fixups[] = {
 
 
 static const struct mmc_fixup __maybe_unused sdio_fixup_methods[] = {
+	/*
+	 * MT7902: the Wi-Fi firmware hangs when reloaded after a power cut.
+	 * 0x7902 is the card (and its Wi-Fi function, see mt7921/sdio.c);
+	 * SDIO_DEVICE_ID_MEDIATEK_MT7902 (0x790a) is its Bluetooth function.
+	 */
+	SDIO_FIXUP(SDIO_VENDOR_ID_MEDIATEK, 0x7902,
+		   add_quirk, MMC_QUIRK_REPROBE_AFTER_POWER_LOSS),
+
 	SDIO_FIXUP(SDIO_VENDOR_ID_TI_WL1251, SDIO_DEVICE_ID_TI_WL1251,
 		   add_quirk, MMC_QUIRK_NONSTD_FUNC_IF),
 
