@@ -73,6 +73,33 @@ static void panfrost_clks_disable(struct panfrost_device *pfdev, bool on_suspend
 	clk_disable_unprepare(pfdev->clock);
 }
 
+/*
+ * The clocks stay prepared from probe to removal; with GPU_PM_CLK_DIS, system
+ * suspend drops that as well, since some SoCs (MediaTek) keep a clock's PLL
+ * powered while the clock is prepared, keeping the SoC out of its deepest
+ * sleep state.
+ */
+static int panfrost_clks_prepare(struct panfrost_device *pfdev)
+{
+	int err;
+
+	err = clk_prepare(pfdev->clock);
+	if (err)
+		return err;
+
+	err = clk_prepare(pfdev->bus_clock);
+	if (err)
+		clk_unprepare(pfdev->clock);
+
+	return err;
+}
+
+static void panfrost_clks_unprepare(struct panfrost_device *pfdev)
+{
+	clk_unprepare(pfdev->bus_clock);
+	clk_unprepare(pfdev->clock);
+}
+
 static int panfrost_clk_init(struct panfrost_device *pfdev)
 {
 	unsigned long rate;
@@ -584,9 +611,15 @@ static int panfrost_device_resume(struct device *dev)
 	}
 
 	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
-		ret = panfrost_clks_enable(pfdev, false);
+		ret = panfrost_clks_prepare(pfdev);
 		if (ret)
 			goto err_clk;
+
+		ret = panfrost_clks_enable(pfdev, false);
+		if (ret) {
+			panfrost_clks_unprepare(pfdev);
+			goto err_clk;
+		}
 	}
 
 	ret = pm_runtime_force_resume(dev);
@@ -596,8 +629,10 @@ static int panfrost_device_resume(struct device *dev)
 	return 0;
 
 err_resume:
-	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS))
+	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
 		panfrost_clks_disable(pfdev, false);
+		panfrost_clks_unprepare(pfdev);
+	}
 err_clk:
 	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
 		dev_pm_opp_set_opp(dev, NULL);
@@ -613,8 +648,10 @@ static int panfrost_device_suspend(struct device *dev)
 	if (ret)
 		return ret;
 
-	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS))
+	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
 		panfrost_clks_disable(pfdev, false);
+		panfrost_clks_unprepare(pfdev);
+	}
 
 	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
 		dev_pm_opp_set_opp(dev, NULL);
