@@ -24,7 +24,10 @@
 		i2c2 = &i2c2;
 		i2c5 = &i2c5;
 		i2c6 = &i2c6;
+		i2c8 = &i2c8;
 		i2c9 = &i2c9;
+		rtc0 = &mt6358_rtc;
+		rtc1 = &board_rtc;
 	};
 
 	chosen {
@@ -61,6 +64,18 @@
 				 <&mmsys CLK_MM_SMI_COMMON>,
 				 <&mmsys CLK_MM_SMI_GALS>,
 				 <&mmsys CLK_MM_DISP_26M>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		switch-lid {
+			label = "Lid";
+			gpios = <&pio 1 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			wakeup-source;
 		};
 	};
 
@@ -430,6 +445,22 @@
 	};
 };
 
+&i2c8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c8_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	/*
+	 * The alarm output (GPIO14) is not described: on this board it stays
+	 * asserted with no alarm pending.
+	 */
+	board_rtc: rtc@30 {
+		compatible = "sii,s35390a";
+		reg = <0x30>;
+	};
+};
+
 &i2c9 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c9_pins>;
@@ -615,6 +646,15 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO142__FUNC_SCL6>,
 				 <PINMUX_GPIO143__FUNC_SDA6>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c8_pins: i2c8-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO146__FUNC_SCL8>,
+				 <PINMUX_GPIO147__FUNC_SDA8>;
 			bias-pull-up;
 			input-enable;
 		};
