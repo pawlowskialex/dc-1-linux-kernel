@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/iio/accel/mcube,mc3230.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: mCube MC3230 family 3-axis accelerometers
+
+maintainers:
+  - Alex Pawlowski <pawlowski.alx@gmail.com>
+
+description:
+  I2C 3-axis accelerometers by mCube. The MC3230 and MC3510C report 8-bit
+  samples, the MC3416 16-bit samples.
+
+properties:
+  compatible:
+    enum:
+      - mcube,mc3230
+      - mcube,mc3416
+      - mcube,mc3510c
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  vdd-supply: true
+
+  mount-matrix:
+    description: an optional 3x3 mounting rotation matrix.
+
+required:
+  - compatible
+  - reg
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        accelerometer@4c {
+            compatible = "mcube,mc3416";
+            reg = <0x4c>;
+            mount-matrix = "0", "-1", "0",
+                           "-1", "0", "0",
+                           "0", "0", "-1";
+        };
+    };
