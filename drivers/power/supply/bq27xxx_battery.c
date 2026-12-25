@@ -1912,7 +1912,17 @@ static int bq27xxx_battery_current_and_status(
 		val_curr->intval = curr;
 
 	if (val_status) {
-		if (bq27xxx_battery_is_full(di, flags))
+		bool full = bq27xxx_battery_is_full(di, flags);
+
+		/*
+		 * The gauge keeps reporting a full charge until the charge has
+		 * dropped below a threshold. Without a supply, the battery is
+		 * discharging all the same.
+		 */
+		if (full && di->bat && power_supply_am_i_supplied(di->bat) == 0)
+			full = false;
+
+		if (full)
 			val_status->intval = POWER_SUPPLY_STATUS_FULL;
 		else if (curr > 0)
 			val_status->intval = POWER_SUPPLY_STATUS_CHARGING;
