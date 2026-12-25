@@ -9,6 +9,7 @@
 #include "mtk_vcodec_dec.h"
 #include "mtk_vcodec_dec_pm.h"
 #include "vdec_drv_if.h"
+#include "vdec/vdec_req_hw_common.h"
 
 /**
  * struct mtk_stateless_control  - CID control type
@@ -577,7 +578,18 @@ static int mtk_vdec_s_ctrl(struct v4l2_ctrl *ctrl)
 	return ret;
 }
 
+/* The decoders the kernel programs check what reaches their registers. */
+static int mtk_vdec_try_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct mtk_vcodec_dec_ctx *ctx = ctrl_to_dec_ctx(ctrl);
+
+	if (!ctx->dev->vdec_pdata->fw_less)
+		return 0;
+	return vdec_hw_try_ctrl(ctrl);
+}
+
 static const struct v4l2_ctrl_ops mtk_vcodec_dec_ctrl_ops = {
+	.try_ctrl = mtk_vdec_try_ctrl,
 	.s_ctrl = mtk_vdec_s_ctrl,
 };
 
@@ -591,6 +603,9 @@ static void mtk_vcodec_dec_fill_h264_level(struct v4l2_ctrl_config *cfg,
 		break;
 	case MTK_VDEC_MT8195:
 		cfg->max = V4L2_MPEG_VIDEO_H264_LEVEL_6_0;
+		break;
+	case MTK_VDEC_MT6789:
+		cfg->max = V4L2_MPEG_VIDEO_H264_LEVEL_5_1;
 		break;
 	case MTK_VDEC_MT8183:
 	case MTK_VDEC_MT8186:
@@ -606,6 +621,7 @@ static void mtk_vcodec_dec_fill_h264_profile(struct v4l2_ctrl_config *cfg,
 					     struct mtk_vcodec_dec_ctx *ctx)
 {
 	switch (ctx->dev->chip_name) {
+	case MTK_VDEC_MT6789:
 	case MTK_VDEC_MT8188:
 	case MTK_VDEC_MT8195:
 		cfg->max = V4L2_MPEG_VIDEO_H264_PROFILE_HIGH_10;
@@ -899,6 +915,7 @@ static void mtk_init_vdec_params(struct mtk_vcodec_dec_ctx *ctx)
 	if (!ctx->dev->vdec_pdata->is_subdev_supported)
 		ctx->dev->dec_capability |=
 			MTK_VDEC_FORMAT_H264_SLICE | MTK_VDEC_FORMAT_MM21;
+	ctx->dev->dec_capability |= ctx->dev->vdec_pdata->capability;
 	mtk_vcodec_get_supported_formats(ctx);
 
 	/* Support request api for output plane */
@@ -928,6 +945,26 @@ static const struct vb2_ops mtk_vdec_request_vb2_ops = {
 	.buf_prepare	= vb2ops_vdec_buf_prepare,
 	.buf_finish	= vb2ops_vdec_buf_finish,
 	.buf_request_complete = vb2ops_vdec_buf_request_complete,
+};
+
+/* Single core, programmed by the kernel */
+const struct mtk_vcodec_dec_pdata mtk_vdec_6789_pdata = {
+	.init_vdec_params = mtk_init_vdec_params,
+	.ctrls_setup = mtk_vcodec_dec_ctrls_setup,
+	.vdec_vb2_ops = &mtk_vdec_request_vb2_ops,
+	.vdec_formats = mtk_video_formats,
+	.num_formats = &num_formats,
+	.default_out_fmt = &default_out_format,
+	.default_cap_fmt = &default_cap_format,
+	.uses_stateless_api = true,
+	.worker = mtk_vdec_worker,
+	.flush_decoder = mtk_vdec_flush_decoder,
+	.cap_to_disp = mtk_vdec_stateless_cap_to_disp,
+	.get_cap_buffer = vdec_get_cap_buffer,
+	.is_subdev_supported = false,
+	.hw_arch = MTK_VDEC_PURE_SINGLE_CORE,
+	.fw_less = true,
+	.capability = MTK_VDEC_IS_SUPPORT_10BIT,
 };
 
 const struct mtk_vcodec_dec_pdata mtk_vdec_8183_pdata = {

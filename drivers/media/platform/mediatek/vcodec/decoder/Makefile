@@ -10,6 +10,8 @@ mtk-vcodec-dec-y := vdec/vdec_h264_if.o \
 		vdec/vdec_vp9_req_lat_if.o \
 		vdec/vdec_av1_req_lat_if.o \
 		vdec/vdec_h264_req_if.o \
+		vdec/vdec_h264_req_hw_if.o \
+		vdec/vdec_req_hw_common.o \
 		vdec/vdec_h264_req_common.o \
 		vdec/vdec_h264_req_multi_if.o \
 		vdec/vdec_hevc_req_multi_if.o \
