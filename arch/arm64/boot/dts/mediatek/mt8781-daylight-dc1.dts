@@ -41,6 +41,26 @@
 			stride = <4864>;
 			format = "a8r8g8b8";
 			panel = <&panel>;
+			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+			clocks = <&topckgen CLK_TOP_DISP_SEL>,
+				 <&mmsys CLK_MM_DISP_MUTEX0>,
+				 <&mmsys CLK_MM_APB_BUS>,
+				 <&mmsys CLK_MM_DISP_OVL0>,
+				 <&mmsys CLK_MM_DISP_OVL0_2L>,
+				 <&mmsys CLK_MM_DISP_RDMA0>,
+				 <&mmsys CLK_MM_DISP_COLOR0>,
+				 <&mmsys CLK_MM_DISP_CCORR0>,
+				 <&mmsys CLK_MM_DISP_AAL0>,
+				 <&mmsys CLK_MM_DISP_GAMMA0>,
+				 <&mmsys CLK_MM_DISP_POSTMASK0>,
+				 <&mmsys CLK_MM_DISP_DITHER0>,
+				 <&mmsys CLK_MM_DISP_DSC_WRAP0>,
+				 <&mmsys CLK_MM_DSI0>,
+				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
+				 <&mmsys CLK_MM_SMI_INFRA>,
+				 <&mmsys CLK_MM_SMI_COMMON>,
+				 <&mmsys CLK_MM_SMI_GALS>,
+				 <&mmsys CLK_MM_DISP_26M>;
 		};
 	};
 
