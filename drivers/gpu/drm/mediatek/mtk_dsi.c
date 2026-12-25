@@ -12,6 +12,7 @@
 #include <linux/of_platform.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/reset.h>
 #include <linux/units.h>
 
@@ -893,10 +894,16 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
 						  dsi->lanes);
 
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0) {
+		dev_err(dev, "Failed to resume: %d\n", ret);
+		goto err_refcount;
+	}
+
 	ret = clk_set_rate(dsi->hs_clk, dsi->data_rate);
 	if (ret < 0) {
 		dev_err(dev, "Failed to set data rate: %d\n", ret);
-		goto err_refcount;
+		goto err_pm_put;
 	}
 
 	phy_power_on(dsi->phy);
@@ -940,6 +947,8 @@ err_disable_engine_clk:
 	clk_disable_unprepare(dsi->engine_clk);
 err_phy_power_off:
 	phy_power_off(dsi->phy);
+err_pm_put:
+	pm_runtime_put(dev);
 err_refcount:
 	dsi->refcount--;
 	return ret;
@@ -975,6 +984,7 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	clk_disable_unprepare(dsi->digital_clk);
 
 	phy_power_off(dsi->phy);
+	pm_runtime_put(dsi->host.dev);
 
 	dsi->lanes_ready = false;
 }
@@ -1179,8 +1189,10 @@ static void mtk_dsi_stop_boot_video(struct mtk_dsi *dsi)
 
 	if (!dsi->driver_data->has_frame_done_int)
 		return;
-	if (clk_prepare_enable(dsi->engine_clk))
+	if (pm_runtime_resume_and_get(dev))
 		return;
+	if (clk_prepare_enable(dsi->engine_clk))
+		goto out_pm_put;
 	if (clk_prepare_enable(dsi->digital_clk))
 		goto out_engine_clk;
 
@@ -1216,6 +1228,8 @@ static void mtk_dsi_stop_boot_video(struct mtk_dsi *dsi)
 	clk_disable_unprepare(dsi->digital_clk);
 out_engine_clk:
 	clk_disable_unprepare(dsi->engine_clk);
+out_pm_put:
+	pm_runtime_put(dev);
 }
 
 static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
@@ -1461,10 +1475,9 @@ static ssize_t mtk_dsi_host_send_cmd(struct mtk_dsi *dsi,
 	return mtk_dsi_wait_for_irq_done(dsi, flag, 2000);
 }
 
-static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
-				     const struct mipi_dsi_msg *msg)
+static ssize_t mtk_dsi_transfer(struct mtk_dsi *dsi,
+				const struct mipi_dsi_msg *msg)
 {
-	struct mtk_dsi *dsi = host_to_dsi(host);
 	struct drm_device *drm = dsi->bridge.dev;
 	ssize_t recv_cnt;
 	u8 read_data[16];
@@ -1532,6 +1545,24 @@ restore_dsi_mode:
 	return ret < 0 ? ret : recv_cnt;
 }
 
+static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
+				     const struct mipi_dsi_msg *msg)
+{
+	struct mtk_dsi *dsi = host_to_dsi(host);
+	ssize_t ret;
+
+	/* The peripheral may send commands at any time, e.g. for a backlight */
+	ret = pm_runtime_resume_and_get(host->dev);
+	if (ret < 0)
+		return ret;
+
+	ret = mtk_dsi_transfer(dsi, msg);
+
+	pm_runtime_put(host->dev);
+
+	return ret;
+}
+
 static const struct mipi_dsi_host_ops mtk_dsi_ops = {
 	.attach = mtk_dsi_host_attach,
 	.detach = mtk_dsi_host_detach,
@@ -1586,6 +1617,10 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	dsi->irq = irq_num;
 
 	platform_set_drvdata(pdev, dsi);
+
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return ret;
 
 	ret = mipi_dsi_host_register(&dsi->host);
 	if (ret < 0)
