@@ -6842,6 +6842,7 @@ static void drm_reset_display_info(struct drm_connector *connector)
 	info->edid_hdmi_ycbcr444_dc_modes = 0;
 
 	info->non_desktop = 0;
+	info->monochrome = false;
 	memset(&info->monitor_range, 0, sizeof(info->monitor_range));
 	memset(&info->luminance_range, 0, sizeof(info->luminance_range));
 
