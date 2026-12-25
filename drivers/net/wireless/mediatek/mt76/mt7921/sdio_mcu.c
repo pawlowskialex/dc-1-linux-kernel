@@ -112,7 +112,9 @@ int mt7921s_mcu_drv_pmctrl(struct mt792x_dev *dev)
 	err = readx_poll_timeout(mt76s_read_pcr, &dev->mt76, status,
 				 status & WHLPCR_IS_DRIVER_OWN, 2000, 1000000);
 
-	if (!err && test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state))
+	/* The MT7902 firmware doesn't acknowledge driver own in D2HRM3R */
+	if (!err && test_bit(MT76_STATE_MCU_RUNNING, &dev->mphy.state) &&
+	    !is_mt7902(&dev->mt76))
 		err = readx_poll_timeout(mt7921s_read_rm3r, dev, status,
 					 status & D2HRM3R_IS_DRIVER_OWN,
 					 2000, 1000000);
