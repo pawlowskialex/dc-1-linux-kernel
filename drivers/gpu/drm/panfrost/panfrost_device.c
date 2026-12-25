@@ -550,20 +550,59 @@ void panfrost_device_reset(struct panfrost_device *pfdev, bool enable_job_int)
 	panfrost_perfcnt_reset(pfdev);
 }
 
+/*
+ * With GPU_PM_VREG_OFF, the OPP table's vote on the GPU supply is dropped
+ * whenever the GPU is suspended. The supply then only stays on if something
+ * else needs it: the boards using this feature hand the same rail to the GPU's
+ * power domain as its domain supply (or keep it always on), so genpd brings it
+ * back up before it powers the GPU on and before runtime resume restores the
+ * vote, at the operating point the GPU had before.
+ */
+static int panfrost_vreg_resume(struct panfrost_device *pfdev)
+{
+	struct device *dev = pfdev->base.dev;
+	unsigned long freq = pfdev->pfdevfreq.current_frequency;
+	struct dev_pm_opp *opp;
+	int ret;
+
+	if (!(pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF)) ||
+	    !pfdev->pfdevfreq.opp_of_table_added)
+		return 0;
+
+	opp = dev_pm_opp_find_freq_ceil(dev, &freq);
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
+
+	ret = dev_pm_opp_set_opp(dev, opp);
+	dev_pm_opp_put(opp);
+
+	return ret;
+}
+
+static void panfrost_vreg_suspend(struct panfrost_device *pfdev)
+{
+	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
+		dev_pm_opp_set_opp(pfdev->base.dev, NULL);
+}
+
 static int panfrost_device_runtime_resume(struct device *dev)
 {
 	struct panfrost_device *pfdev = dev_get_drvdata(dev);
 	int ret;
 
+	ret = panfrost_vreg_resume(pfdev);
+	if (ret)
+		return ret;
+
 	if (pfdev->comp->pm_features & BIT(GPU_PM_RT)) {
 		ret = reset_control_deassert(pfdev->rstc);
 		if (ret)
-			return ret;
+			goto err_vreg;
 
 		ret = panfrost_clks_enable(pfdev, true);
 		if (ret) {
 			reset_control_assert(pfdev->rstc);
-			return ret;
+			goto err_vreg;
 		}
 	}
 
@@ -571,6 +610,10 @@ static int panfrost_device_runtime_resume(struct device *dev)
 	panfrost_devfreq_resume(pfdev);
 
 	return 0;
+
+err_vreg:
+	panfrost_vreg_suspend(pfdev);
+	return ret;
 }
 
 static int panfrost_device_runtime_suspend(struct device *dev)
@@ -591,6 +634,8 @@ static int panfrost_device_runtime_suspend(struct device *dev)
 		reset_control_assert(pfdev->rstc);
 	}
 
+	panfrost_vreg_suspend(pfdev);
+
 	return 0;
 }
 
@@ -599,43 +644,24 @@ static int panfrost_device_resume(struct device *dev)
 	struct panfrost_device *pfdev = dev_get_drvdata(dev);
 	int ret;
 
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF)) {
-		unsigned long freq = pfdev->pfdevfreq.fast_rate;
-		struct dev_pm_opp *opp;
-
-		opp = dev_pm_opp_find_freq_ceil(dev, &freq);
-		if (IS_ERR(opp))
-			return PTR_ERR(opp);
-		dev_pm_opp_set_opp(dev, opp);
-		dev_pm_opp_put(opp);
-	}
-
 	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
 		ret = panfrost_clks_prepare(pfdev);
 		if (ret)
-			goto err_clk;
+			return ret;
 
 		ret = panfrost_clks_enable(pfdev, false);
 		if (ret) {
 			panfrost_clks_unprepare(pfdev);
-			goto err_clk;
+			return ret;
 		}
 	}
 
 	ret = pm_runtime_force_resume(dev);
-	if (ret)
-		goto err_resume;
-
-	return 0;
-
-err_resume:
-	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS)) {
+	if (ret && (pfdev->comp->pm_features & BIT(GPU_PM_CLK_DIS))) {
 		panfrost_clks_disable(pfdev, false);
 		panfrost_clks_unprepare(pfdev);
 	}
-err_clk:
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
-		dev_pm_opp_set_opp(dev, NULL);
+
 	return ret;
 }
 
@@ -653,8 +679,8 @@ static int panfrost_device_suspend(struct device *dev)
 		panfrost_clks_unprepare(pfdev);
 	}
 
-	if (pfdev->comp->pm_features & BIT(GPU_PM_VREG_OFF))
-		dev_pm_opp_set_opp(dev, NULL);
+	/* devfreq may have voted again while the GPU was runtime-suspended */
+	panfrost_vreg_suspend(pfdev);
 
 	return 0;
 }
