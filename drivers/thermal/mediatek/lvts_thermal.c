@@ -1635,12 +1635,29 @@ static int lvts_resume(struct device *dev)
 		return ret;
 
 	for (i = 0; i < lvts_td->num_lvts_ctrl; i++) {
-		lvts_ctrl_set_enable(&lvts_td->lvts_ctrl[i], true);
+		struct lvts_ctrl *lvts_ctrl = &lvts_td->lvts_ctrl[i];
+
+		ret = lvts_ctrl_hw_init(dev, lvts_ctrl);
+		if (ret)
+			goto err_disable_clk;
+
+		/*
+		 * The thresholds may be gone with the rest of the registers:
+		 * make the next lvts_set_trips() write them again.
+		 */
+		lvts_ctrl->low_thresh = INT_MIN;
+		lvts_ctrl->high_thresh = INT_MIN;
+
+		lvts_ctrl_enable_sensors(lvts_ctrl);
 		usleep_range(100, 200);
-		lvts_ctrl_monitor_enable(dev, &lvts_td->lvts_ctrl[i], true);
+		lvts_ctrl_monitor_enable(dev, lvts_ctrl, true);
 	}
 
 	return 0;
+
+err_disable_clk:
+	clk_disable_unprepare(lvts_td->clk);
+	return ret;
 }
 
 static const u32 default_conn_cmds[] = { 0xC103FFFF, 0xC502FF55 };
