@@ -61,6 +61,7 @@ struct panel_desc {
 	bool is_dual_dsi;
 	bool has_dcs_backlight;
 	bool has_avdd_avee;
+	bool monochrome;
 };
 
 static inline struct panel_info *to_panel_info(struct drm_panel *panel)
@@ -1089,6 +1090,7 @@ static const struct panel_desc dc1_sharp_desc = {
 	.init_sequence = dc1_sharp_init_sequence,
 	.reset = dc1_sharp_reset,
 	.has_avdd_avee = true,
+	.monochrome = true,
 };
 
 static void nt36523_reset(struct panel_info *pinfo)
@@ -1249,6 +1251,10 @@ static int nt36523_get_modes(struct drm_panel *panel,
 	connector->display_info.width_mm = pinfo->desc->width_mm;
 	connector->display_info.height_mm = pinfo->desc->height_mm;
 	connector->display_info.bpc = pinfo->desc->bpc;
+	if (pinfo->desc->monochrome) {
+		connector->display_info.monochrome = true;
+		connector->display_info.subpixel_order = SubPixelNone;
+	}
 	if (pinfo->desc->min_vrefresh) {
 		connector->display_info.monitor_range.min_vfreq =
 			pinfo->desc->min_vrefresh;
