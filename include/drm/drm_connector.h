@@ -1001,6 +1001,14 @@ struct drm_display_info {
 	bool non_desktop;
 
 	/**
+	 * @monochrome: The panel takes RGB data but has no colour filters: the
+	 * R, G and B values of a pixel drive three grey subpixels next to each
+	 * other. The display driver must send the same value for all three,
+	 * or coloured areas show as stripes. Set by panel drivers.
+	 */
+	bool monochrome;
+
+	/**
 	 * @monitor_range: Frequency range supported by monitor range descriptor
 	 */
 	struct drm_monitor_range_info monitor_range;
