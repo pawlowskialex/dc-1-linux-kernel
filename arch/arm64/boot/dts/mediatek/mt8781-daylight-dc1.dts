@@ -208,11 +208,95 @@
 			 <3000000 0x0>;
 		vin-supply = <&mt6366_vsim2_reg>;
 	};
+
+	/* Touch controller supply; the controller binding has no supply */
+	reg_vctp_3v3: regulator-vctp-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vctp-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pio 154 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	reg_wacom_1v8: regulator-wacom-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "wacom-1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pio 150 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	reg_wacom_3v3: regulator-wacom-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "wacom-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pio 41 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <3000>;
+	};
 };
 
 &gpu {
 	mali-supply = <&mt6366_vgpu_reg>;
 	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@41 {
+		compatible = "ilitek,ili2910";
+		reg = <0x41>;
+		interrupts-extended = <&pio 12 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 40 GPIO_ACTIVE_LOW>;
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
+	};
+};
+
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	accelerometer@4c {
+		compatible = "mcube,mc3416";
+		reg = <0x4c>;
+		mount-matrix = "0", "-1", "0",
+			       "-1", "0", "0",
+			       "0", "0", "-1";
+	};
+};
+
+&i2c9 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c9_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	digitizer@9 {
+		compatible = "hid-over-i2c";
+		reg = <0x09>;
+		hid-descr-addr = <0x0001>;
+		interrupts-extended = <&pio 9 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pen_irq_pins>;
+		reset-gpios = <&pio 88 GPIO_ACTIVE_LOW>;
+		post-reset-deassert-delay-ms = <100>;
+		vdd-supply = <&reg_wacom_3v3>;
+		vddl-supply = <&reg_wacom_1v8>;
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
+	};
 };
 
 &keypad {
@@ -335,6 +419,33 @@
 		};
 	};
 
+	i2c0_pins: i2c0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO130__FUNC_SCL0>,
+				 <PINMUX_GPIO131__FUNC_SDA0>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c6_pins: i2c6-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO142__FUNC_SCL6>,
+				 <PINMUX_GPIO143__FUNC_SDA6>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c9_pins: i2c9-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO148__FUNC_SCL9>,
+				 <PINMUX_GPIO149__FUNC_SDA9>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
 	keypad_pins: keypad-pins {
 		pins-rows {
 			pinmux = <PINMUX_GPIO68__FUNC_KPROW0>,
@@ -348,6 +459,14 @@
 				 <PINMUX_GPIO67__FUNC_KPCOL1>;
 			input-enable;
 			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	pen_irq_pins: pen-irq-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO9__FUNC_GPIO9>;
+			input-enable;
+			bias-disable;
 		};
 	};
 
