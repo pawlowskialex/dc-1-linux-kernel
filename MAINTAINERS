@@ -9817,6 +9817,13 @@ L:	linux-fbdev@vger.kernel.org
 S:	Maintained
 F:	drivers/video/fbdev/efifb.c
 
+ELAN MN29005 AMBIENT LIGHT SENSOR DRIVER
+M:	Alex Pawlowski <pawlowski.alx@gmail.com>
+L:	linux-iio@vger.kernel.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/iio/light/elan,mn29005.yaml
+F:	drivers/iio/light/mn29005.c
+
 ELM327 CAN NETWORK DRIVER
 M:	Max Staudt <max@enpas.org>
 L:	linux-can@vger.kernel.org
