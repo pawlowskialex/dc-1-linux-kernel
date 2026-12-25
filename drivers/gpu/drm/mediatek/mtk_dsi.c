@@ -85,11 +85,16 @@
 #define DSI_VSA_NL		0x20
 #define DSI_VBP_NL		0x24
 #define DSI_VFP_NL		0x28
+#define VFP_NL				GENMASK(14, 0)
 #define DSI_VACT_NL		0x2C
 #define VACT_NL				GENMASK(14, 0)
 #define DSI_SIZE_CON		0x38
 #define DSI_HEIGHT				GENMASK(30, 16)
 #define DSI_WIDTH				GENMASK(14, 0)
+#define DSI_VFP_EARLY_STOP	0x3c
+#define VFP_EARLY_STOP_EN		BIT(0)
+#define VFP_EARLY_STOP			BIT(8)
+#define VFP_EARLY_STOP_MIN_NL		GENMASK(30, 16)
 #define DSI_HSA_WC		0x50
 #define DSI_HBP_WC		0x54
 #define DSI_HFP_WC		0x58
@@ -165,6 +170,14 @@
 /* How long the IRQ handler acknowledges a busy engine before giving up */
 #define DSI_IRQ_BUSY_TIMEOUT_US		1000
 
+/*
+ * Part of the longest frame that is not counted on when the refresh rate is
+ * variable: 1/32 of it for a link that runs faster than the pixel clock of
+ * the mode says, plus the time an update of the frame may take.
+ */
+#define DSI_VRR_GUARD_SHIFT		5
+#define DSI_VRR_GUARD_NS		(200 * NSEC_PER_USEC)
+
 #define NS_TO_CYCLE(n, c)    ((n) / (c) + (((n) % (c)) ? 1 : 0))
 
 #define MTK_DSI_HOST_IS_READ(type) \
@@ -209,6 +222,7 @@ struct mtk_dsi_driver_data {
 	bool dphy_timing_ns;
 	bool vdo_timing_aligned_wc;
 	bool has_frame_done_int;
+	bool has_vfp_early_stop;
 };
 
 struct mtk_dsi {
@@ -242,6 +256,13 @@ struct mtk_dsi {
 	wait_queue_head_t irq_wait_queue;
 	int irq;
 	bool stop_at_frame_done;
+
+	/* Variable refresh rate */
+	spinlock_t vrr_lock;
+	bool vrr;
+	ktime_t vrr_frame_after;
+	u64 vrr_hold_ns;
+
 	const struct mtk_dsi_driver_data *driver_data;
 };
 
@@ -940,6 +961,8 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	mtk_dsi_ps_control(dsi, true);
 	mtk_dsi_set_vm_cmd(dsi);
 	mtk_dsi_config_vdo_timing(dsi);
+	if (dsi->driver_data->has_vfp_early_stop)
+		writel(0, dsi->regs + DSI_VFP_EARLY_STOP);
 	mtk_dsi_set_interrupt_enable(dsi);
 
 	return 0;
@@ -987,6 +1010,7 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	pm_runtime_put(dsi->host.dev);
 
 	dsi->lanes_ready = false;
+	dsi->vrr = false;
 }
 
 static void mtk_output_dsi_enable(struct mtk_dsi *dsi)
@@ -1030,11 +1054,59 @@ static void mtk_dsi_bridge_mode_set(struct drm_bridge *bridge,
 	drm_display_mode_to_videomode(adjusted, &dsi->vm);
 }
 
+/*
+ * Variable refresh rate with "VFP early stop"
+ *
+ * The vertical front porch is programmed to the length that gives the
+ * panel's lowest refresh rate, and a trigger ends it as soon as it is as long
+ * as the porch of the mode, which gives the highest rate. The trigger can be
+ * written at any time: it is kept until the next porch has that length, and
+ * reads back as set until the frame after that porch has started.
+ *
+ * The CPU changes the frame while the pipeline is idle, between two frames.
+ * The next frame must not start meanwhile, and the hardware does not tell
+ * how far a porch is: DSI_VFP_NL takes effect at the start of a frame, so a
+ * porch in progress cannot be made longer, and no register counts its lines.
+ * But when the pipeline is idle and no trigger is pending, the last frame
+ * started after the last trigger was written, so the next one does not start
+ * by itself before the longest frame time has passed since that write. To
+ * keep this useful, the CRTC starts every frame itself, also when it only
+ * repeats the last one: mtk_dsi_vrr_start_frame() tells by when.
+ */
+static void mtk_dsi_vrr_trigger(struct mtk_dsi *dsi)
+{
+	dsi->vrr_frame_after = ktime_get();
+	writel(VFP_EARLY_STOP_EN | VFP_EARLY_STOP |
+	       FIELD_PREP(VFP_EARLY_STOP_MIN_NL, dsi->vm.vfront_porch),
+	       dsi->regs + DSI_VFP_EARLY_STOP);
+}
+
+static void mtk_dsi_vrr_stop(struct mtk_dsi *dsi)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&dsi->vrr_lock, flags);
+	if (dsi->vrr) {
+		/*
+		 * Back to the porch of the mode from the next frame on, and
+		 * end a stretched porch that is in progress. Early stop
+		 * stays enabled, as disabling it drops the trigger; without
+		 * triggers and with the porch of the mode it changes nothing.
+		 */
+		writel(dsi->vm.vfront_porch, dsi->regs + DSI_VFP_NL);
+		mtk_dsi_vrr_trigger(dsi);
+		dsi->vrr = false;
+	}
+	spin_unlock_irqrestore(&dsi->vrr_lock, flags);
+}
+
 static void mtk_dsi_bridge_atomic_disable(struct drm_bridge *bridge,
 					  struct drm_atomic_commit *state)
 {
 	struct mtk_dsi *dsi = bridge_to_dsi(bridge);
 
+	/* The panel is switched off with commands, between frames */
+	mtk_dsi_vrr_stop(dsi);
 	mtk_output_dsi_disable(dsi);
 }
 
@@ -1120,6 +1192,106 @@ void mtk_dsi_ddp_stop(struct device *dev)
 	mtk_dsi_poweroff(dsi);
 }
 
+bool mtk_dsi_vrr_enable(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+	struct videomode *vm = &dsi->vm;
+	u32 htotal = vm->hactive + vm->hfront_porch + vm->hsync_len +
+		     vm->hback_porch;
+	u32 lines = vm->vsync_len + vm->vback_porch + vm->vactive;
+	u32 min_vfreq, max_lines, vfp;
+	u64 frame_ns, hold_ns;
+	unsigned long flags;
+
+	if (!dsi->driver_data->has_vfp_early_stop ||
+	    !(dsi->mode_flags & MIPI_DSI_MODE_VIDEO) || !vm->pixelclock)
+		return false;
+
+	min_vfreq = dsi->connector->display_info.monitor_range.min_vfreq;
+	if (!min_vfreq)
+		return false;
+
+	max_lines = div_u64(vm->pixelclock, htotal * min_vfreq);
+	if (max_lines <= lines + vm->vfront_porch)
+		return false;
+	vfp = min_t(u32, max_lines - lines, FIELD_MAX(VFP_NL));
+
+	/* The longest frame must leave time after the frame of the mode */
+	frame_ns = div64_ul((u64)(lines + vm->vfront_porch) * htotal *
+			    NSEC_PER_SEC, vm->pixelclock);
+	hold_ns = div64_ul((u64)(lines + vfp) * htotal * NSEC_PER_SEC,
+			   vm->pixelclock);
+	hold_ns -= hold_ns >> DSI_VRR_GUARD_SHIFT;
+	if (hold_ns <= frame_ns + DSI_VRR_GUARD_NS)
+		return false;
+
+	spin_lock_irqsave(&dsi->vrr_lock, flags);
+	if (dsi->enabled) {
+		/*
+		 * The porch has the new length from the next frame on. The
+		 * trigger changes nothing in a porch of the old length, and
+		 * is set until that frame has started.
+		 */
+		dsi->vrr_hold_ns = hold_ns - DSI_VRR_GUARD_NS;
+		writel(vfp, dsi->regs + DSI_VFP_NL);
+		mtk_dsi_vrr_trigger(dsi);
+		dsi->vrr = true;
+	}
+	spin_unlock_irqrestore(&dsi->vrr_lock, flags);
+
+	return dsi->vrr;
+}
+
+void mtk_dsi_vrr_disable(struct device *dev)
+{
+	mtk_dsi_vrr_stop(dev_get_drvdata(dev));
+}
+
+/*
+ * What happens about the next frame; meaningful while the pipeline is idle,
+ * that is when it has finished the last frame.
+ */
+enum mtk_vrr_state mtk_dsi_vrr_state(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+	enum mtk_vrr_state state = MTK_VRR_FRAME_STARTING;
+	ktime_t now = ktime_get();
+	unsigned long flags;
+
+	spin_lock_irqsave(&dsi->vrr_lock, flags);
+	if (dsi->vrr &&
+	    !(readl(dsi->regs + DSI_VFP_EARLY_STOP) & VFP_EARLY_STOP)) {
+		if (ktime_before(now, ktime_add_ns(dsi->vrr_frame_after,
+						   dsi->vrr_hold_ns)))
+			state = MTK_VRR_FRAME_HELD;
+		else
+			state = MTK_VRR_FRAME_DUE;
+	}
+	spin_unlock_irqrestore(&dsi->vrr_lock, flags);
+
+	return state;
+}
+
+/*
+ * Start the next frame: now if the porch is long enough, else as soon as it
+ * is. Returns the time in ns within which to call this again.
+ */
+u64 mtk_dsi_vrr_start_frame(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+	unsigned long flags;
+	u64 ns = 0;
+
+	spin_lock_irqsave(&dsi->vrr_lock, flags);
+	if (dsi->vrr) {
+		mtk_dsi_vrr_trigger(dsi);
+		ns = dsi->vrr_hold_ns;
+	}
+	spin_unlock_irqrestore(&dsi->vrr_lock, flags);
+
+	return ns;
+}
+
 static const struct drm_encoder_funcs mtk_dsi_encoder_funcs = {
 	.destroy = drm_encoder_cleanup,
 };
@@ -1151,6 +1323,10 @@ static int mtk_dsi_encoder_init(struct drm_device *drm, struct mtk_dsi *dsi)
 		ret = PTR_ERR(dsi->connector);
 		goto err_cleanup_encoder;
 	}
+
+	if (dsi->driver_data->has_vfp_early_stop &&
+	    (dsi->mode_flags & MIPI_DSI_MODE_VIDEO))
+		drm_connector_attach_vrr_capable_property(dsi->connector);
 
 	return 0;
 
@@ -1614,6 +1790,7 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	dsi->host.dev = dev;
 
 	init_waitqueue_head(&dsi->irq_wait_queue);
+	spin_lock_init(&dsi->vrr_lock);
 	dsi->irq = irq_num;
 
 	platform_set_drvdata(pdev, dsi);
@@ -1655,6 +1832,7 @@ static const struct mtk_dsi_driver_data mt6789_dsi_driver_data = {
 	.dphy_timing_ns = true,
 	.vdo_timing_aligned_wc = true,
 	.has_frame_done_int = true,
+	.has_vfp_early_stop = true,
 };
 
 static const struct mtk_dsi_driver_data mt8173_dsi_driver_data = {

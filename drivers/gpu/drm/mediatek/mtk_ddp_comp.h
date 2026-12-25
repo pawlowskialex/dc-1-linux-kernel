@@ -47,6 +47,20 @@ enum mtk_ddp_comp_type {
 	MTK_DDP_COMP_TYPE_MAX,
 };
 
+/*
+ * What an output with a variable refresh rate does about the next frame:
+ * @MTK_VRR_FRAME_STARTING: it starts the frame as soon as it can
+ * @MTK_VRR_FRAME_HELD: it waits to be told, for long enough to change the
+ *	frame before
+ * @MTK_VRR_FRAME_DUE: it waits to be told, but may start the frame by itself
+ *	at any moment
+ */
+enum mtk_vrr_state {
+	MTK_VRR_FRAME_STARTING,
+	MTK_VRR_FRAME_HELD,
+	MTK_VRR_FRAME_DUE,
+};
+
 struct mtk_ddp_comp;
 struct cmdq_pkt;
 struct mtk_ddp_comp_funcs {
@@ -94,6 +108,10 @@ struct mtk_ddp_comp_funcs {
 	const struct drm_dsc_config *(*get_dsc_config)(struct device *dev);
 	void (*set_dsc_config)(struct device *dev,
 			       const struct drm_dsc_config *dsc);
+	bool (*vrr_enable)(struct device *dev);
+	void (*vrr_disable)(struct device *dev);
+	enum mtk_vrr_state (*vrr_state)(struct device *dev);
+	u64 (*vrr_start_frame)(struct device *dev);
 };
 
 struct mtk_ddp_comp {
@@ -349,6 +367,36 @@ static inline void mtk_ddp_comp_encoder_index_set(struct mtk_ddp_comp *comp)
 {
 	if (comp->funcs && comp->funcs->encoder_index)
 		comp->encoder_index = (int)comp->funcs->encoder_index(comp->dev);
+}
+
+static inline bool mtk_ddp_comp_vrr_enable(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->vrr_enable)
+		return comp->funcs->vrr_enable(comp->dev);
+
+	return false;
+}
+
+static inline void mtk_ddp_comp_vrr_disable(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->vrr_disable)
+		comp->funcs->vrr_disable(comp->dev);
+}
+
+static inline enum mtk_vrr_state mtk_ddp_comp_vrr_state(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->vrr_state)
+		return comp->funcs->vrr_state(comp->dev);
+
+	return MTK_VRR_FRAME_STARTING;
+}
+
+static inline u64 mtk_ddp_comp_vrr_start_frame(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->vrr_start_frame)
+		return comp->funcs->vrr_start_frame(comp->dev);
+
+	return 0;
 }
 
 /* The DSC configuration of the sink, if an output component has one */

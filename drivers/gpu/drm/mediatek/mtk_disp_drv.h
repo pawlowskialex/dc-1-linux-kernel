@@ -9,6 +9,7 @@
 #include <linux/soc/mediatek/mtk-cmdq.h>
 #include <linux/soc/mediatek/mtk-mmsys.h>
 #include <linux/soc/mediatek/mtk-mutex.h>
+#include "mtk_ddp_comp.h"
 #include "mtk_mdp_rdma.h"
 #include "mtk_plane.h"
 
@@ -50,6 +51,10 @@ unsigned int mtk_dpi_encoder_index(struct device *dev);
 void mtk_dsi_ddp_start(struct device *dev);
 void mtk_dsi_ddp_stop(struct device *dev);
 unsigned int mtk_dsi_encoder_index(struct device *dev);
+bool mtk_dsi_vrr_enable(struct device *dev);
+void mtk_dsi_vrr_disable(struct device *dev);
+enum mtk_vrr_state mtk_dsi_vrr_state(struct device *dev);
+u64 mtk_dsi_vrr_start_frame(struct device *dev);
 const struct drm_dsc_config *mtk_dsi_get_dsc_config(struct device *dev);
 
 int mtk_gamma_clk_enable(struct device *dev);
